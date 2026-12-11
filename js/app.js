@@ -32,6 +32,12 @@ function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
+// append bỏ qua null/false (DOM append sẽ in chữ "null")
+function put(el, ...kids) {
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k);
+  return el;
+}
+
 function toast(msg, ms = 2600) {
   const t = h('div', { class: 'toast' }, msg);
   document.body.append(t);
@@ -62,7 +68,7 @@ async function route() {
 
 async function homePage(app) {
   const list = await exams.all();
-  app.append(
+  put(app, 
     h('header', {}, h('h1', {}, 'DT Maker'), h('p', { class: 'sub' }, 'Chấm trắc nghiệm bằng camera, phiếu TNMaker mã đề 4 số')),
     h('button', { class: 'primary big', onclick: newExam }, '+ Tạo bài kiểm tra'),
     list.length ? h('ul', { class: 'cards' }, list.map((e) => h('li', {},
@@ -83,12 +89,12 @@ async function examPage(id, tab, app) {
   const e = await exams.get(id);
   if (!e) { location.hash = '#/'; return; }
   const tabs = [['cham', 'Chấm'], ['ketqua', 'Kết quả'], ['dapan', 'Đáp án'], ['caidat', 'Cài đặt']];
-  app.append(
+  put(app, 
     h('header', { class: 'bar' }, h('a', { href: '#/', class: 'back' }, '‹'), h('h2', {}, e.name)),
     h('nav', { class: 'tabs' }, tabs.map(([k, t]) => h('a', { href: `#/exam/${id}/${k}`, class: k === tab ? 'on' : '' }, t))),
   );
   const body = h('section', { class: 'body' });
-  app.append(body);
+  put(app, body);
   if (tab === 'caidat') return settingsTab(e, body);
   if (tab === 'dapan') return keysTab(e, body);
   if (tab === 'ketqua') return resultsTab(e, body);
@@ -111,7 +117,7 @@ function settingsTab(e, body) {
     const errs = validateSettings(s);
     errEl.textContent = errs.join('. ');
   }
-  body.append(
+  put(body, 
     h('label', { class: 'field' }, 'Tên bài', h('input', { value: e.name, oninput: (ev) => { e.name = ev.target.value; } })),
     h('div', { class: 'part' },
       h('div', { class: 'row' }, h('b', {}, 'Phần 1 (A, B, C, D)'), sw(s.p1.on, (v) => { s.p1.on = v; })),
@@ -181,7 +187,7 @@ function keysTab(e, body) {
   } });
   const codes = Object.keys(e.keys || {}).sort();
   const warns = checkKeys(e.keys || {}, e.settings);
-  body.append(
+  put(body, 
     h('p', { class: 'muted' }, 'Nhập đáp án theo đúng dạng TNMaker (DT Mix xuất ra). Có thể quét nhiều mã QR, các mã đề sẽ được gộp lại.'),
     h('div', { class: 'actions' },
       h('button', { class: 'primary', onclick: () => scanQr(e, body) }, 'Quét QR bằng camera'),
@@ -216,7 +222,7 @@ async function scanQr(e, body) {
   const video = h('video', { playsinline: true, muted: true, class: 'qrvideo' });
   const info = h('p', { class: 'muted' }, 'Hướng camera vào mã QR đáp án…');
   const stop = h('button', {}, 'Dừng quét');
-  box.append(video, info, stop);
+  put(box, video, info, stop);
   let stream, alive = true;
   stop.onclick = () => { alive = false; };
   try {
@@ -279,7 +285,7 @@ function gradeTab(e, body) {
     });
     try { await camera.start(); camBtn.textContent = 'Tắt camera'; } catch { camera = null; toast('Không mở được camera. Trang cần chạy qua https và được cho phép dùng camera.', 5000); }
   } }, 'Mở camera');
-  body.append(
+  put(body, 
     nk ? null : h('div', { class: 'warn' }, 'Chưa có đáp án. Vẫn chấm được, nhưng điểm sẽ tính khi thầy nhập đáp án ở thẻ Đáp án.'),
     stage,
     h('div', { class: 'actions' }, camBtn,
@@ -339,7 +345,7 @@ function statusText(x) {
 
 function showLast(x, box) {
   box.innerHTML = '';
-  box.append(h('a', { href: `#/sheet/${x.id}`, class: `result ${x.status}` },
+  put(box, h('a', { href: `#/sheet/${x.id}`, class: `result ${x.status}` },
     h('div', {}, h('span', {}, 'SBD ', h('b', {}, x.sbd)), h('span', {}, 'Mã đề ', h('b', {}, x.made))),
     h('div', { class: 'score' }, x.score ? fmt(x.score.total) : '?'),
     h('div', { class: 'st' }, statusText(x), x.status === 'ok' ? '' : ' · bấm để xem'),
@@ -355,7 +361,7 @@ async function resultsTab(e, body) {
   const seen = {};
   list.forEach((x) => { if (!/[-*]/.test(x.sbd)) seen[x.sbd] = (seen[x.sbd] || 0) + 1; });
   const dup = (x) => seen[x.sbd] > 1;
-  body.append(
+  put(body, 
     h('div', { class: 'row' }, h('span', {}, `${list.length} bài`, nReview ? h('b', { class: 'warnText' }, ` · ${nReview} bài cần xem lại`) : ''),
       h('button', { class: 'primary', onclick: () => exportXlsx(e, list), disabled: !list.length }, 'Xuất Excel')),
     Object.values(seen).some((v) => v > 1) ? h('div', { class: 'warn' }, 'Có số báo danh bị trùng. Có thể một phiếu được chụp hai lần, hoặc học sinh tô nhầm số báo danh.') : null,
@@ -412,12 +418,12 @@ async function sheetPage(id, app) {
 
   const head = h('div');
   const main = h('div');
-  app.append(h('header', { class: 'bar' }, h('a', { href: `#/exam/${e.id}/ketqua`, class: 'back' }, '‹'), h('h2', {}, `Phiếu SBD ${x.sbd}`)), head, main);
+  put(app, h('header', { class: 'bar' }, h('a', { href: `#/exam/${e.id}/ketqua`, class: 'back' }, '‹'), h('h2', {}, `Phiếu SBD ${x.sbd}`)), head, main);
 
   function render() {
     head.innerHTML = ''; main.innerHTML = '';
     const key = e.keys[x.made];
-    head.append(h('div', { class: `result ${x.status}` },
+    put(head, h('div', { class: `result ${x.status}` },
       h('div', {}, h('span', {}, 'SBD ', h('b', {}, x.sbd)), h('span', {}, 'Mã đề ', h('b', {}, x.made))),
       h('div', { class: 'score' }, x.score ? fmt(x.score.total) : '?'),
       h('div', { class: 'st' }, statusText(x)),
@@ -425,36 +431,36 @@ async function sheetPage(id, app) {
 
     // Mã đề và SBD luôn hiện kèm ảnh để thầy đối chiếu.
     const codes = Object.keys(e.keys).sort();
-    main.append(h('div', { class: 'item' + (!key ? ' bad' : '') },
+    put(main, h('div', { class: 'item' + (!key ? ' bad' : '') },
       h('div', { class: 'row' }, h('b', {}, 'Mã đề'), !key ? h('span', { class: 'warnText' }, statusText(x)) : null),
       crop('made'),
       h('div', { class: 'row' },
         h('input', { value: x.made, inputmode: 'numeric', maxlength: 4, class: 'code', onchange: (ev) => { x.made = ev.target.value.trim(); save(); } }),
         codes.length ? h('select', { onchange: (ev) => { if (ev.target.value) { x.made = ev.target.value; save(); } } },
           h('option', { value: '' }, 'Chọn mã đề…'), codes.map((c) => h('option', { value: c, selected: c === x.made }, c))) : null)));
-    main.append(h('div', { class: 'item' },
+    put(main, h('div', { class: 'item' },
       h('b', {}, 'Số báo danh'), crop('sbd'),
       h('input', { value: x.sbd, inputmode: 'numeric', class: 'code', onchange: (ev) => { x.sbd = ev.target.value.trim(); save(); } })));
 
     const act = activeFlags(x, s);
     const flagged = new Set(act.filter((f) => f.q != null).map((f) => `${f.part}:${f.q}`));
-    if (x.flags.some((f) => f.part === 'photo')) main.append(h('div', { class: 'warn' }, 'Ảnh mờ, nên chụp lại phiếu này cho chắc.'));
+    if (x.flags.some((f) => f.part === 'photo')) put(main, h('div', { class: 'warn' }, 'Ảnh mờ, nên chụp lại phiếu này cho chắc.'));
     const list = act.filter((f) => f.q != null);
     if (list.length) {
-      main.append(h('h3', {}, x.reviewed ? 'Các chỗ đã xem lại' : `Cần xem lại ${list.length} chỗ`));
+      put(main, h('h3', {}, x.reviewed ? 'Các chỗ đã xem lại' : `Cần xem lại ${list.length} chỗ`));
       const done = new Set();
       for (const f of list) {
         const k = `${f.part}:${f.q}`;
         if (done.has(k)) continue; done.add(k);
-        main.append(questionEditor(f.part, f.q, list.filter((g) => `${g.part}:${g.q}` === k).map((g) => g.reason)));
+        put(main, questionEditor(f.part, f.q, list.filter((g) => `${g.part}:${g.q}` === k).map((g) => g.reason)));
       }
-      if (!x.reviewed) main.append(h('button', { class: 'primary big', onclick: () => { x.reviewed = true; save(); toast('Đã xác nhận phiếu'); } }, 'Đã xem, xác nhận điểm'));
+      if (!x.reviewed) put(main, h('button', { class: 'primary big', onclick: () => { x.reviewed = true; save(); toast('Đã xác nhận phiếu'); } }, 'Đã xem, xác nhận điểm'));
     }
 
-    main.append(h('details', {}, h('summary', {}, 'Xem và sửa mọi câu'),
+    put(main, h('details', {}, h('summary', {}, 'Xem và sửa mọi câu'),
       ...['p1', 'p2', 'p3'].flatMap((p) => Array.from({ length: n[p] }, (_, q) => (flagged.has(`${p}:${q}`) ? null : questionEditor(p, q, []))))));
-    main.append(h('details', {}, h('summary', {}, 'Ảnh phiếu đã nắn'), h('img', { src: URL.createObjectURL(x.img), class: 'full' })));
-    main.append(h('button', { class: 'danger', onclick: async () => {
+    put(main, h('details', {}, h('summary', {}, 'Ảnh phiếu đã nắn'), h('img', { src: URL.createObjectURL(x.img), class: 'full' })));
+    put(main, h('button', { class: 'danger', onclick: async () => {
       if (!confirm('Xoá phiếu này?')) return;
       await sheets.del(x.id); e.count = Math.max(0, (e.count || 1) - 1); await exams.put(e);
       location.hash = `#/exam/${e.id}/ketqua`;
@@ -466,23 +472,23 @@ async function sheetPage(id, app) {
     const box = h('div', { class: 'item' + (reasons.length ? ' flag' : '') });
     const label = part === 'p1' ? `Phần 1, câu ${q + 1}` : part === 'p2' ? `Phần 2, câu ${q + 1}` : `Phần 3, câu ${q + 1}`;
     const changed = JSON.stringify(x.answers[part][q]) !== JSON.stringify(x.read[part][q]);
-    box.append(h('div', { class: 'row' }, h('b', {}, label), reasons.length ? h('span', { class: 'warnText' }, reasons[0]) : null, changed ? h('span', { class: 'muted' }, 'đã sửa') : null));
-    box.append(crop(`${part}:${q}`));
+    put(box, h('div', { class: 'row' }, h('b', {}, label), reasons.length ? h('span', { class: 'warnText' }, reasons[0]) : null, changed ? h('span', { class: 'muted' }, 'đã sửa') : null));
+    put(box, crop(`${part}:${q}`));
     if (part === 'p1') {
       const cur = x.answers.p1[q];
-      box.append(h('div', { class: 'choices' }, ['A', 'B', 'C', 'D', ''].map((v) => h('button', {
+      put(box, h('div', { class: 'choices' }, ['A', 'B', 'C', 'D', ''].map((v) => h('button', {
         class: (cur === v ? 'on' : '') + (key && key.p1[q] === v && v ? ' key' : ''),
         onclick: () => { x.answers.p1[q] = v; save(); },
       }, v || 'Bỏ trống'))));
     } else if (part === 'p2') {
       const cur = x.answers.p2[q] || [];
-      box.append(h('div', { class: 'tf' }, ['a', 'b', 'c', 'd'].map((lt, j) => h('div', {}, h('span', {}, lt),
+      put(box, h('div', { class: 'tf' }, ['a', 'b', 'c', 'd'].map((lt, j) => h('div', {}, h('span', {}, lt),
         ['D', 'S'].map((v) => h('button', {
           class: (cur[j] === v ? 'on' : '') + (key && key.p2[q] && key.p2[q][j] === v ? ' key' : ''),
           onclick: () => { const a = [...(x.answers.p2[q] || ['', '', '', ''])]; a[j] = a[j] === v ? '' : v; x.answers.p2[q] = a; save(); },
         }, v === 'D' ? 'Đ' : 'S'))))));
     } else {
-      box.append(h('div', { class: 'row' },
+      put(box, h('div', { class: 'row' },
         h('input', { value: x.answers.p3[q] || '', inputmode: 'decimal', class: 'code', onchange: (ev) => { x.answers.p3[q] = ev.target.value.trim().replace('.', ','); save(); } }),
         key ? h('span', { class: 'muted' }, 'Đáp án: ', key.p3[q] || '') : null));
     }
