@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { parseQrText, parseKeySheet, keyToString, checkKeys } from '../js/keys.js';
+import { defaultSettings } from '../js/scoring.js';
+import { readXlsx, writeXlsx } from '../js/xlsx.js';
+
+// Mẫu QR theo dạng TNMaker (đáp án bịa, không phải đề thật).
+const qr = JSON.stringify({
+  success: true, type: 5,
+  '1201': 'ABCDABCDABCDABCDAB#ĐĐSS_SĐSĐ_ĐSĐS_SSĐĐ#12_2,5_-3_0,75_100_7',
+  '1202': 'DCBADCBADCBADCBADC#SSĐĐ_ĐĐĐĐ_SSSS_ĐSSĐ#1_2_3_4_5_6',
+});
+const k = parseQrText(qr);
+assert.deepEqual(Object.keys(k).sort(), ['1201', '1202']);
+assert.equal(k['1201'].p1.join(''), 'ABCDABCDABCDABCDAB');
+assert.deepEqual(k['1201'].p2[0], ['D', 'D', 'S', 'S']);
+assert.deepEqual(k['1201'].p3, ['12', '2,5', '-3', '0,75', '100', '7']);
+assert.equal(keyToString(k['1201']), 'ABCDABCDABCDABCDAB#ĐĐSS_SĐSĐ_ĐSĐS_SSĐĐ#12_2,5_-3_0,75_100_7');
+assert.deepEqual(checkKeys(k, defaultSettings()), []);
+assert.throws(() => parseQrText('hello'));
+
+// Excel: viết ra theo dạng tệp TNMaker rồi đọc lại.
+const rows = [['Phần', 'Câu\\Mã Đề', '1201', '1202']];
+for (let i = 0; i < 18; i++) rows.push([i === 0 ? 'Phần I' : '', i + 1, k['1201'].p1[i], k['1202'].p1[i]]);
+for (let i = 0; i < 4; i++) rows.push([i === 0 ? 'Phần II' : '', i + 1, k['1201'].p2[i].map((x) => (x === 'D' ? 'Đ' : x)).join(''), k['1202'].p2[i].map((x) => (x === 'D' ? 'Đ' : x)).join('')]);
+for (let i = 0; i < 6; i++) rows.push([i === 0 ? 'Phần III' : '', i + 1, k['1201'].p3[i], k['1202'].p3[i]]);
+const blob = writeXlsx([{ name: 'Đáp án', rows }]);
+const sheets = await readXlsx(await blob.arrayBuffer());
+assert.equal(sheets[0].name, 'Đáp án');
+const k2 = parseKeySheet(sheets[0].rows);
+assert.deepEqual(k2, k);
+
+// Tệp Excel thật của thầy (chỉ chạy trên máy có tệp, không đưa vào kho mã).
+const real = process.env.DTM_REAL_XLSX;
+if (real) {
+  const fs = await import('node:fs');
+  const s = await readXlsx(fs.readFileSync(real));
+  const kr = parseKeySheet(s[0].rows);
+  console.log('  tệp thật:', Object.keys(kr).length, 'mã đề; cảnh báo:', checkKeys(kr, defaultSettings()).length);
+  if (process.env.DTM_REAL_QR) {
+    const qrk = {};
+    for (const t of process.env.DTM_REAL_QR.split('\n').filter(Boolean)) Object.assign(qrk, parseQrText(t));
+    assert.deepEqual(qrk, kr);
+    console.log('  QR thật khớp Excel thật:', Object.keys(qrk).length, 'mã đề');
+  }
+}
+console.log('keys: OK');

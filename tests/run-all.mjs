@@ -1,0 +1,4 @@
+// Chạy các kiểm thử nhanh. Kiểm thử nhận diện trên phiếu giả lập chạy riêng:
+//   python3 tools/synth.py <phieu-trang.pdf> <thu-muc>  rồi  node tests/synth.test.mjs <thu-muc>
+await import('./keys.test.mjs');
+await import('./scoring.test.mjs');

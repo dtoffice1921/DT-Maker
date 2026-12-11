@@ -1,0 +1,1 @@
+{"type":"module","private":true,"name":"dt-maker","scripts":{"test":"node tests/run-all.mjs"}}

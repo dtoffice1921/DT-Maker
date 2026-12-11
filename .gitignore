@@ -1,0 +1,7 @@
+node_modules/
+tmp-synth/
+*.gray
+# Không đưa ảnh phiếu, bài làm hay tên học sinh vào kho mã
+samples/
+*.pdf
+*.xlsx
