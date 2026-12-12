@@ -404,6 +404,21 @@ const P2_LABELS = ['D', 'S'];
 // Chọn một phương án trong một nhóm ô (một câu, một ý, một cột số).
 // Trả về { value, flag, reason } với value là chỉ số ô được chọn, -1 nếu trống, -2 nếu tô nhiều ô.
 function decide(fills, cal) {
+  const d = decideRaw(fills, cal);
+  if (!d.flag || fills.length < 2) return d;
+  // Một ô nổi hẳn so với các ô còn lại: tô nhạt hơn mức chung của phiếu, hay ô kia là vết tẩy còn lem,
+  // thì vẫn nhận ô đậm nhất và không bắt thầy xem lại. Chỉ báo khi hai ô gần nhau thật sự.
+  const { gap, emptyLvl } = cal;
+  const idx = fills.map((f, i) => i).sort((a, b) => fills[b] - fills[a]);
+  const f1 = fills[idx[0]], f2 = fills[idx[1]];
+  const s1 = (f1 - emptyLvl) / gap, s2 = (f2 - emptyLvl) / gap;
+  if (s1 >= 0.5 && s2 <= 0.55 && s1 - s2 >= 0.45 && f1 >= 1.6 * Math.max(f2, emptyLvl)) {
+    return { value: idx[0], flag: false };
+  }
+  return d;
+}
+
+function decideRaw(fills, cal) {
   const { T, lo, hi, gap } = cal;
   const idx = fills.map((f, i) => i).sort((a, b) => fills[b] - fills[a]);
   const f1 = fills[idx[0]], f2 = idx.length > 1 ? fills[idx[1]] : 0;
@@ -436,6 +451,13 @@ function decideColumn(fills, cal) {
   if (r1 >= relHi && r1 - r2 >= relHi * 0.6 && r2 < relLo) return { value: idx[0], flag: false };
   if (r1 < relLo) return { value: -1, flag: false };
   return d;
+}
+
+function faintBump(fills, cal) {
+  const sorted = fills.slice().sort((a, b) => a - b);
+  const m = sorted[sorted.length >> 1];
+  const r1 = sorted[sorted.length - 1] - m, r2 = sorted[sorted.length - 2] - m;
+  return r1 >= cal.relLo && r1 >= 2 * Math.max(r2, 0.01);
 }
 
 // counts: { p1, p2, p3 } số câu từng phần cần đọc (0 = bỏ qua phần đó).
@@ -529,6 +551,11 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
       s += ch;
     });
     if (bad) reasons.push('Cách tô đáp số không hợp lệ');
+    // Cả câu đọc ra trống nhưng có cột có một ô nhỉnh hẳn so với cột: có thể học sinh tô rất nhạt
+    // hoặc đã tẩy. Báo để thầy nhìn, vì để trống là mất điểm câu đó.
+    if (!s && !reasons.length && q.some((col) => faintBump(col.map((b) => b.fill), cal))) {
+      reasons.push('Có vết tô rất nhạt hoặc vết tẩy');
+    }
     if (reasons.length) flags.push({ part: 'p3', q: i, reason: reasons[0] });
     return s;
   });
