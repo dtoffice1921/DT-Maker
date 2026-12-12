@@ -29,6 +29,18 @@ assert.equal(sheets[0].name, 'Đáp án');
 const k2 = parseKeySheet(sheets[0].rows);
 assert.deepEqual(k2, k);
 
+// Excel dạng DT Mix: cột A chỉ có số câu, đánh lại từ 1 ở mỗi phần, không ghi nhãn phần.
+// Phần III ở đây chỉ có 3 câu và đáp số trùng số câu (1, 2, 3) để chắc bộ đọc không lẫn số câu với nhãn phần.
+const rowsB = [['Câu\\Mã Đề', '1201', '1202']];
+for (let i = 0; i < 18; i++) rowsB.push([String(i + 1), k['1201'].p1[i], k['1202'].p1[i]]);
+for (let i = 0; i < 4; i++) rowsB.push([String(i + 1), k['1201'].p2[i].map((x) => (x === 'D' ? 'Đ' : x)).join(''), k['1202'].p2[i].map((x) => (x === 'D' ? 'Đ' : x)).join('')]);
+for (const [i, a, b] of [[1, '144', '3'], [2, '36', '2,5'], [3, '1', '37']]) rowsB.push([String(i), a, b]);
+const kB = parseKeySheet((await readXlsx(await writeXlsx([{ name: 'Đáp án', rows: rowsB }]).arrayBuffer()))[0].rows);
+assert.equal(kB['1201'].p1.join(''), k['1201'].p1.join(''));
+assert.deepEqual(kB['1202'].p2, k['1202'].p2);
+assert.deepEqual(kB['1201'].p3, ['144', '36', '1']);
+assert.deepEqual(kB['1202'].p3, ['3', '2,5', '37']);
+
 // Tệp Excel thật của thầy (chỉ chạy trên máy có tệp, không đưa vào kho mã).
 const real = process.env.DTM_REAL_XLSX;
 if (real) {
