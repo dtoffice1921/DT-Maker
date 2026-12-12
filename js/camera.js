@@ -178,7 +178,7 @@ function moved(a, b) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let kept = null, keptTimer = 0;
-const KEEP_MS = 90000;
+const KEEP_MS = 10000;
 function keepStream(st) {
   dropKept();
   kept = st;

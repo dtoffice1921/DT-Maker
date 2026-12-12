@@ -95,6 +95,13 @@ async function checkUpdate(manual = false) {
   if (!reloadForUpdate(v)) showUpdate();
 }
 
+// Tắt camera ngay khi rời app (về màn hình chính, khoá máy, đổi app) để đèn camera trên iPhone tắt liền
+window.addEventListener('pagehide', () => { stopCamera(); dropKept(); });
+let camOffByHide = false;
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') { camOffByHide = !!camera || hasKept(); stopCamera(); dropKept(); }
+  else if (camOffByHide) { camOffByHide = false; route(); }
+});
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => checkUpdate());
@@ -102,7 +109,6 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 if (location.protocol === 'https:') {
   window.addEventListener('load', () => setTimeout(() => checkUpdate(), 1500));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
-  window.addEventListener('pagehide', () => { stopCamera(); dropKept(); });
   window.addEventListener('pageshow', (ev) => { if (ev.persisted) checkUpdate(); });
   window.addEventListener('focus', () => checkUpdate());
   window.addEventListener('online', () => checkUpdate());
