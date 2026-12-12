@@ -805,7 +805,7 @@ async function sheetPage(id, app) {
     cv.addEventListener('dblclick', () => setZoom(zoom > 1 ? 1 : 2.5));
     const dot = (c, t, dashed) => h('span', { class: 'lg' }, h('i', { style: `border-color:${c};${dashed ? 'border-style:dashed;' : ''}` }), t);
     return h('details', { open: true }, h('summary', {}, 'Ảnh cả phiếu'),
-      key ? h('div', { class: 'legend' }, dot(MARK.ok, 'Tô đúng'), dot(MARK.bad, 'Tô sai'), dot(MARK.blank, 'Đáp án câu bỏ trống'), dot(MARK.blank, 'Đáp án đúng của câu sai', true))
+      key ? h('div', { class: 'legend' }, dot(MARK.ok, 'Tô đúng'), dot(MARK.bad, 'Tô sai'), dot(MARK.blank, 'Đáp án câu (chữ số) bỏ trống hoặc tô sai'), dot(MARK.blank, 'Đáp án đúng của câu sai (Phần I, II)', true))
         : h('div', { class: 'muted' }, `Chưa có đáp án mã đề ${x.made} nên chưa khoanh được.`),
       h('div', { class: 'row left' }, key ? toggleBtn : null, zoomBtn),
       wrap);

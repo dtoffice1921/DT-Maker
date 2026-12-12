@@ -2,7 +2,8 @@
 //  - xanh: ô học sinh tô đúng
 //  - đỏ: ô học sinh tô sai
 //  - vàng: đáp án đúng của câu (ý) học sinh bỏ trống
-//  - vàng nét đứt: đáp án đúng của câu (ý) học sinh làm sai
+//  - vàng nét đứt: đáp án đúng của câu (ý) học sinh làm sai ở Phần I, II
+//  Phần III so từng cột: kí tự đúng vòng xanh, kí tự sai vòng đỏ, ô đáp án của cột sai hoặc thiếu vòng vàng.
 import { score } from './scoring.js';
 
 export const MARK = { ok: '#22c55e', bad: '#ef4444', blank: '#facc15' };
@@ -10,17 +11,15 @@ export const MARK = { ok: '#22c55e', bad: '#ef4444', blank: '#facc15' };
 const P1 = ['A', 'B', 'C', 'D'];
 const P2 = ['D', 'S'];
 
-// Chữ số / dấu của đáp số Phần III ứng với ô nào trên phiếu (4 cột: cột 1 có dấu trừ, cột 2 và 3 có dấu phẩy).
-export function p3Cells(str, pos) {
-  const out = [];
-  const t = String(str || '').trim().replace('.', ',');
-  [...t].slice(0, 4).forEach((ch, c) => {
-    if (ch === '-' && c === 0) out.push(pos.minus);
-    else if (ch === ',' && (c === 1 || c === 2)) out.push(pos.comma[c - 1]);
-    else if (/\d/.test(ch)) out.push(pos.digits[c][+ch]);
-  });
-  return out.filter(Boolean);
+// Ô ứng với kí tự thứ c của đáp số Phần III (4 cột: cột 1 có dấu trừ, cột 2 và 3 có dấu phẩy).
+function p3Cell(ch, c, pos) {
+  if (c > 3 || !ch) return null;
+  if (ch === '-') return c === 0 ? pos.minus : null;
+  if (ch === ',') return c === 1 || c === 2 ? pos.comma[c - 1] : null;
+  return /\d/.test(ch) ? pos.digits[c][+ch] : null;
 }
+const p3Chars = (str) => [...String(str || '').trim().replace('.', ',')].slice(0, 4);
+export function p3Cells(str, pos) { return p3Chars(str).map((ch, c) => p3Cell(ch, c, pos)).filter(Boolean); }
 
 export function sheetMarks(x, key, settings, pos) {
   const marks = [];
@@ -48,7 +47,15 @@ export function sheetMarks(x, key, settings, pos) {
     if (k == null || k === '') return;
     if (!a) p3Cells(k, q).forEach((p) => add(p, 'blank'));
     else if (sc.detail.p3[i]) p3Cells(a, q).forEach((p) => add(p, 'ok'));
-    else { p3Cells(a, q).forEach((p) => add(p, 'bad')); p3Cells(k, q).forEach((p) => add(p, 'blank', true)); }
+    else {
+      // So từng cột: kí tự tô đúng vòng xanh, tô sai vòng đỏ, cột tô sai hoặc bỏ trống thì vòng vàng ở ô đáp án.
+      const ac = p3Chars(a), kc = p3Chars(k);
+      for (let c = 0; c < 4; c++) {
+        if (ac[c] && ac[c] === kc[c]) { add(p3Cell(ac[c], c, q), 'ok'); continue; }
+        if (ac[c]) add(p3Cell(ac[c], c, q), 'bad');
+        if (kc[c]) add(p3Cell(kc[c], c, q), 'blank');
+      }
+    }
   });
   return marks;
 }
@@ -58,10 +65,11 @@ export function drawMarks(ctx, marks, r) {
   ctx.save();
   for (const m of marks) {
     ctx.beginPath();
-    ctx.lineWidth = m.dashed ? Math.max(3, r * 0.4) : Math.max(4, r * 0.6);
-    ctx.setLineDash(m.dashed ? [r * 0.7, r * 0.45] : []);
+    // Vòng vừa khít vòng tròn in sẵn của ô, không trùm sang ô bên cạnh.
+    ctx.lineWidth = Math.max(3, r * 0.34);
+    ctx.setLineDash(m.dashed ? [r * 0.55, r * 0.4] : []);
     ctx.strokeStyle = MARK[m.kind];
-    ctx.arc(m.x, m.y, r * (m.dashed ? 1.85 : 1.5), 0, Math.PI * 2);
+    ctx.arc(m.x, m.y, r * 1.08, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.restore();
