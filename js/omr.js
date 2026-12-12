@@ -573,7 +573,7 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
     const res = col.map((b, k) => b.fill - rowBase[rowKey(c, k)]);
     const idx = res.map((v, k) => k).sort((a, b) => res[b] - res[a]);
     const r1 = res[idx[0]], r2 = res[idx[1]];
-    return { mark: r1 >= 0.035 && r1 >= 2 * Math.max(r2, 0.015), clean: r1 < 0.035, k: idx[0] };
+    return { mark: r1 >= 0.04 && r1 >= 1.8 * Math.max(r2, 0.015), clean: r1 < 0.035, k: idx[0] };
   };
   const digitOf = (c, k) => {
     if (c === 0) return k === 0 ? '-' : String(k - 1);
