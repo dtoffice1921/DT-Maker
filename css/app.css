@@ -109,3 +109,10 @@ button.danger.wide { display:block; width:100%; min-height:44px; margin:8px 0 0;
 
 /* Dòng phiên bản ở cuối thẻ Cấu hình */
 .version { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:18px; padding-top:10px; border-top:1px solid var(--line); color:var(--muted); font-size:14px; }
+/* Ảnh khung họ tên viết tay */
+.nameimg { display:block; width:100%; max-width:240px; min-width:150px; height:auto; border-radius:6px; background:#fff; }
+.nameimg.wide { max-width:420px; margin:0 auto 8px; }
+.results td.name { padding:4px 6px; width:60%; }
+.results td.pts { white-space:nowrap; }
+.small { font-size:12px; }
+.result .nameimg.wide { grid-column:1/-1; }

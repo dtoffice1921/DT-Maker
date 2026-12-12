@@ -552,10 +552,35 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
     return d.value >= 0 ? P1_LABELS[d.value] : (d.value === -2 ? '*' : '');
   });
   const ans2 = p2.map((q, i) => q.map((it, k) => {
-    const d = decideBubbles(it, cal);
+    let d = decideBubbles(it, cal);
+    // So với chính nét tô của học sinh trong câu này: các ý khác tô đậm cỡ nào. Ô đậm ngang các ý đó
+    // còn ô kia nhạt hẳn (vết tẩy, vệt lem) thì nhận ô đậm, kể cả khi bút chì bị loá làm cả câu nhạt đi.
+    if (d.flag) {
+      const L = median(q.map((x) => Math.max(...x.map((b) => b.fill))));
+      const fs = it.map((b) => b.fill), j = fs[0] >= fs[1] ? 0 : 1, f1 = fs[j], f2 = fs[1 - j];
+      if (L >= cal.T && f1 >= 0.85 * L && f2 <= 0.65 * L && f1 - f2 >= 0.06) d = { value: j, flag: false };
+    }
     if (d.flag) flags.push({ part: 'p2', q: i, item: k, reason: d.reason });
     return d.value >= 0 ? P2_LABELS[d.value] : (d.value === -2 ? '*' : '');
   }));
+  // Nền từng hàng của Phần III (ảnh hay tối dần về cuối phiếu): trung vị độ đậm của cùng hàng ở mọi cột.
+  const rowKey = (c, k) => (c === 3 ? 'd' + k : k === 0 ? (c === 0 ? 'm' : 'c') : 'd' + (k - 1));
+  const rowVals = {};
+  p3.forEach((q) => q.forEach((col, c) => col.forEach((b, k) => (rowVals[rowKey(c, k)] ||= []).push(b.fill))));
+  const rowBase = Object.fromEntries(Object.entries(rowVals).map(([k, v]) => [k, median(v)]));
+  // Một cột có đúng một ô nhỉnh lên so với nền hàng, các ô còn lại sạch như nhau.
+  const lone = (col, c) => {
+    const res = col.map((b, k) => b.fill - rowBase[rowKey(c, k)]);
+    const idx = res.map((v, k) => k).sort((a, b) => res[b] - res[a]);
+    const r1 = res[idx[0]], r2 = res[idx[1]];
+    return { mark: r1 >= 0.035 && r1 >= 2 * Math.max(r2, 0.015), clean: r1 < 0.035, k: idx[0] };
+  };
+  const digitOf = (c, k) => {
+    if (c === 0) return k === 0 ? '-' : String(k - 1);
+    if (c === 1 || c === 2) return k === 0 ? ',' : String(k - 1);
+    return String(k);
+  };
+
   const ans3 = p3.map((q, i) => {
     let s = '';
     let gapSeen = false, bad = false;
@@ -589,6 +614,17 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
       if (!ch && s) gapSeen = true;
       s += ch;
     });
+    // Bút chì bị loá đèn làm cả câu nhạt: nếu các cột đầu mỗi cột chỉ có một ô nhỉnh lên, nối liền nhau
+    // từ trái sang (ít nhất 2 chữ số), còn các cột sau sạch hẳn, thì đó chính là số học sinh tô.
+    if (!s && !bad) {
+      const ls = q.map((col, c) => lone(col, c));
+      let n = 0;
+      while (n < ls.length && ls[n].mark) n++;
+      if (n >= 2 && ls.slice(n).every((l) => l.clean)) {
+        const str = ls.slice(0, n).map((l, c) => digitOf(c, l.k)).join('');
+        if (!/^-?,|,.*,|^,/.test(str)) { s = str; reasons.length = 0; }
+      }
+    }
     if (bad) reasons.push('Cách tô đáp số không hợp lệ');
     // Cả câu đọc ra trống nhưng có cột có một ô nhỉnh hẳn so với cột: có thể học sinh tô rất nhạt
     // hoặc đã tẩy. Báo để thầy nhìn, vì để trống là mất điểm câu đó.
@@ -610,6 +646,16 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
     raw: { sbd, made, p1, p2, p3 },
     pos,
   };
+}
+
+// Khung "Họ và tên thí sinh" học sinh viết tay, trên ảnh phiếu đã nắn rộng w, cao h.
+// Ảnh nắn luôn theo cùng một khuôn nên chỉ cần kích thước ảnh, dùng được cả cho phiếu đã chấm từ trước.
+export function nameRegion(w, h) {
+  const span = 1 + 2 * MARGIN;
+  const U0 = 0.395, U1 = 0.66, V0 = 0.17, V1 = 0.226;
+  const x0 = (U0 + MARGIN) / span * w, x1 = (U1 + MARGIN) / span * w;
+  const y0 = (V0 + MARGIN) / span * h, y1 = (V1 + MARGIN) / span * h;
+  return { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
 }
 
 // Vùng (theo toạ độ ảnh đã nắn) bao một câu, để cắt ảnh cho màn hình rà soát.

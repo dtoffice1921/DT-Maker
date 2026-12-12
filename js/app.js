@@ -6,6 +6,7 @@ import { parseQrText, parseKeySheet, checkKeys, keyToString } from './keys.js';
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera } from './camera.js';
+import { nameRegion } from './omr.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const root = $('#app');
@@ -540,13 +541,29 @@ async function resultsTab(e, body) {
       } }, 'Đọc lại phiếu')) : null,
     Object.values(seen).some((v) => v > 1) ? h('div', { class: 'warn' }, 'Có số báo danh bị trùng. Có thể một phiếu được chụp hai lần, hoặc học sinh tô nhầm số báo danh.') : null,
     list.length ? h('table', { class: 'results' },
-      h('thead', {}, h('tr', {}, ['#', 'SBD', 'Mã đề', 'P1', 'P2', 'P3', 'Tổng', ''].map((t) => h('th', {}, t)))),
+      h('thead', {}, h('tr', {}, ['#', 'Họ tên (ảnh)', 'Mã đề', 'Điểm', ''].map((t) => h('th', {}, t)))),
       h('tbody', {}, list.map((x, i) => h('tr', { class: x.status, onclick: () => { location.hash = `#/sheet/${x.id}`; } },
-        h('td', {}, i + 1), h('td', {}, x.sbd, dup(x) ? h('span', { class: 'warnText' }, ' trùng') : null), h('td', {}, x.made),
-        h('td', {}, x.score ? fmt(x.score.p1) : ''), h('td', {}, x.score ? fmt(x.score.p2) : ''), h('td', {}, x.score ? fmt(x.score.p3) : ''),
-        h('td', {}, h('b', {}, x.score ? fmt(x.score.total) : '?')),
+        h('td', {}, i + 1),
+        h('td', { class: 'name' }, nameCanvas(x)),
+        h('td', {}, x.made),
+        h('td', { class: 'pts' }, h('b', {}, x.score ? fmt(x.score.total) : '?'),
+          x.score ? h('div', { class: 'muted small' }, `${fmt(x.score.p1)} · ${fmt(x.score.p2)} · ${fmt(x.score.p3)}`) : null),
         h('td', { class: 'st' }, x.status === 'ok' ? '✓' : '!'))))) : h('p', { class: 'muted' }, 'Chưa chấm bài nào.'),
   );
+}
+
+// Ảnh khung họ tên học sinh viết tay trên phiếu, để thầy nhìn tên mà vào điểm (học sinh không cần tô SBD).
+function nameCanvas(x, wide = false) {
+  const c = h('canvas', { class: wide ? 'nameimg wide' : 'nameimg' });
+  if (!x.img) return c;
+  createImageBitmap(x.img).then((bmp) => {
+    const r = nameRegion(bmp.width, bmp.height);
+    const sc = Math.min(2, 640 / r.w);
+    c.width = Math.round(r.w * sc); c.height = Math.round(r.h * sc);
+    c.getContext('2d').drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+    bmp.close && bmp.close();
+  }).catch(() => {});
+  return c;
 }
 
 // Đọc lại ảnh đã lưu của mọi phiếu trong bài. Câu nào thầy đã tự sửa thì giữ nguyên câu trả lời thầy chọn.
@@ -659,12 +676,13 @@ async function sheetPage(id, app) {
 
   const head = h('div');
   const main = h('div');
-  put(app, h('header', { class: 'bar' }, h('a', { href: `#/exam/${e.id}/ketqua`, class: 'back' }, '‹'), h('h2', {}, `Phiếu SBD ${x.sbd}`)), head, main);
+  put(app, h('header', { class: 'bar' }, h('a', { href: `#/exam/${e.id}/ketqua`, class: 'back' }, '‹'), h('h2', {}, 'Phiếu chấm')), head, main);
 
   function render() {
     head.innerHTML = ''; main.innerHTML = '';
     const key = e.keys[x.made];
     put(head, h('div', { class: `result ${x.status}` },
+      nameCanvas(x, true),
       h('div', {}, h('span', {}, 'SBD ', h('b', {}, x.sbd)), h('span', {}, 'Mã đề ', h('b', {}, x.made))),
       h('div', { class: 'score' }, x.score ? fmt(x.score.total) : '?'),
       h('div', { class: 'st' }, statusText(x)),
