@@ -564,16 +564,30 @@ async function resultsTab(e, body) {
 }
 
 // Ảnh khung họ tên học sinh viết tay trên phiếu, để thầy nhìn tên mà vào điểm (học sinh không cần tô SBD).
+// Vẽ lần lượt từng ảnh tên (không mở cùng lúc ảnh của cả lớp, iPhone dễ hết bộ nhớ và bỏ trắng).
+let nameQueue = Promise.resolve();
 function nameCanvas(x, wide = false) {
   const c = h('canvas', { class: wide ? 'nameimg wide' : 'nameimg' });
-  if (!x.img) return c;
-  createImageBitmap(x.img).then((bmp) => {
+  const lost = () => c.replaceWith(h('div', { class: (wide ? 'nameimg wide' : 'nameimg') + ' lost' }, 'Mất ảnh phiếu, thầy chụp lại phiếu này'));
+  if (!x.img) { setTimeout(lost); return c; }
+  const draw = async () => {
+    let bmp;
+    for (let t = 0; t < 3 && !bmp; t++) {
+      try { bmp = await createImageBitmap(x.img); } catch { await new Promise((r) => setTimeout(r, 300)); }
+    }
+    if (!bmp) {
+      // Ảnh trong bộ nhớ hỏng thì đọc lại từ kho.
+      const y = await sheets.get(x.id).catch(() => null);
+      if (y && y.img) { try { bmp = await createImageBitmap(y.img); x.img = y.img; } catch {} }
+    }
+    if (!bmp) { lost(); return; }
     const r = nameRegion(bmp.width, bmp.height);
     const sc = Math.min(2, 640 / r.w);
     c.width = Math.round(r.w * sc); c.height = Math.round(r.h * sc);
     c.getContext('2d').drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
     bmp.close && bmp.close();
-  }).catch(() => {});
+  };
+  nameQueue = nameQueue.then(draw, draw).catch(() => {});
   return c;
 }
 
@@ -653,7 +667,8 @@ async function sheetPage(id, app) {
   const x = await sheets.get(id);
   if (!x) { location.hash = '#/'; return; }
   const e = await exams.get(x.examId);
-  const bmp = await createImageBitmap(x.img);
+  let bmp = null;
+  try { if (x.img) bmp = await createImageBitmap(x.img); } catch {}
   const s = e.settings;
   const n = counts(s);
   const PART = { p1: 'Phần 1', p2: 'Phần 2', p3: 'Phần 3' };
@@ -663,7 +678,7 @@ async function sheetPage(id, app) {
   const crop = (k) => {
     const r = x.regions[k];
     const c = h('canvas', { class: 'crop' });
-    if (!r) return c;
+    if (!r || !bmp) return c;
     const sc = Math.min(2, 520 / r.w);
     c.width = Math.round(r.w * sc); c.height = Math.round(r.h * sc);
     c.getContext('2d').drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
@@ -692,6 +707,7 @@ async function sheetPage(id, app) {
   function render() {
     head.innerHTML = ''; main.innerHTML = '';
     const key = e.keys[x.made];
+    if (!bmp) put(head, h('div', { class: 'warn' }, 'Ảnh của phiếu này bị lỗi khi lưu nên không xem được. Điểm và các câu trả lời vẫn còn. Muốn có lại ảnh, thầy chụp lại phiếu này. Nếu máy hỏi thì bấm "Lưu đè lần này"; nếu máy lưu thành dòng mới thì xoá phiếu này bằng nút Xoá phiếu ở cuối trang.'));
     put(head, h('div', { class: `result ${x.status}` },
       nameCanvas(x, true),
       h('div', {}, h('span', {}, 'SBD ', h('b', {}, x.sbd)), h('span', {}, 'Mã đề ', h('b', {}, x.made))),
@@ -759,7 +775,7 @@ async function sheetPage(id, app) {
 
     put(main, h('details', {}, h('summary', {}, 'Xem và sửa mọi câu'),
       ...['p1', 'p2', 'p3'].flatMap((p) => Array.from({ length: n[p] }, (_, q) => editor(p, q, null, false)))));
-    put(main, h('details', {}, h('summary', {}, 'Ảnh cả phiếu'), h('img', { src: URL.createObjectURL(x.img), class: 'full' })));
+    if (bmp) put(main, h('details', {}, h('summary', {}, 'Ảnh cả phiếu'), h('img', { src: URL.createObjectURL(x.img), class: 'full' })));
     put(main, h('button', { class: 'danger', onclick: async () => {
       if (!confirm('Xoá phiếu này?')) return;
       await sheets.del(x.id); e.count = Math.max(0, (e.count || 1) - 1); await exams.put(e);

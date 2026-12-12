@@ -116,3 +116,4 @@ button.danger.wide { display:block; width:100%; min-height:44px; margin:8px 0 0;
 .results td.pts { white-space:nowrap; }
 .small { font-size:12px; }
 .result .nameimg.wide { grid-column:1/-1; }
+.nameimg.lost { display:flex; align-items:center; justify-content:center; min-height:48px; padding:6px; background:transparent; border:1px dashed var(--border, #555); color:var(--warn, #f5a623); font-size:12px; text-align:center; }

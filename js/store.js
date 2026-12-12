@@ -43,11 +43,43 @@ export const exams = {
   },
 };
 
+// Ảnh phiếu cất dưới dạng mảng byte, không cất Blob. Trên iPhone (Safari), Blob lấy ra từ kho rồi
+// cất lại vào chính kho đó có thể trỏ tới tệp đã bị xoá khi ghi đè, làm ảnh phiếu trắng hoặc mất hẳn.
+// Mảng byte được chép nguyên vào kho nên không bị như vậy.
+const fromDb = (x) => {
+  if (x && x.img instanceof ArrayBuffer) x.img = new Blob([x.img], { type: x.imgType || 'image/jpeg' });
+  return x;
+};
+const rawGet = (id) => tx('sheets', 'readonly', (s) => s.get(id));
+async function imgBytes(x) {
+  if (x.img instanceof ArrayBuffer) return x.img;
+  if (x.img) { try { const b = await x.img.arrayBuffer(); if (b.byteLength) return b; } catch {} }
+  // Blob trong bộ nhớ đã hỏng: đọc lại bản đang cất trong kho.
+  const o = await rawGet(x.id).catch(() => null);
+  if (o && o.img instanceof ArrayBuffer && o.img.byteLength) return o.img;
+  if (o && o.img && !(o.img instanceof ArrayBuffer)) { try { const b = await o.img.arrayBuffer(); if (b.byteLength) return b; } catch {} }
+  return null;
+}
+
 export const sheets = {
-  byExam: (examId) => tx('sheets', 'readonly', (s) => s.index('exam').getAll(examId)).then((a) => a.sort((x, y) => x.time - y.time)),
+  byExam: (examId) => tx('sheets', 'readonly', (s) => s.index('exam').getAll(examId)).then((a) => a.map(fromDb).sort((x, y) => x.time - y.time)),
   ids: (examId) => tx('sheets', 'readonly', (s) => s.index('exam').getAllKeys(examId)),
-  get: (id) => tx('sheets', 'readonly', (s) => s.get(id)),
-  put: (x) => tx('sheets', 'readwrite', (s) => { s.put(x); }),
+  get: (id) => rawGet(id).then(fromDb),
+  put: async (x) => {
+    const type = (x.img && x.img.type) || x.imgType || 'image/jpeg';
+    const buf = await imgBytes(x);
+    const rec = { ...x, img: buf, imgType: type };
+    delete rec.imgLost;
+    if (!buf) {
+      // Không đọc được ảnh lúc này: giữ nguyên ảnh đang cất (nếu có), không xoá mất.
+      const o = await rawGet(x.id).catch(() => null);
+      rec.img = (o && o.img) || null;
+    }
+    await tx('sheets', 'readwrite', (s) => { s.put(rec); });
+    // Bản trong bộ nhớ cũng dùng ảnh mới, không còn trỏ vào tệp cũ của kho.
+    x.img = buf ? new Blob([buf], { type }) : (rec.img ? fromDb({ ...rec }).img : null);
+    x.imgType = type;
+  },
   del: (id) => tx('sheets', 'readwrite', (s) => { s.delete(id); }),
 };
 
