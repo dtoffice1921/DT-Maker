@@ -14,14 +14,28 @@ self.onmessage = (e) => {
       self.postMessage({ id: m.id, type: 'detect', found: found && found.corners ? found : null, sharp: sharpness(downscale(img, 640).img) });
     } else if (m.type === 'process') {
       const img = { w: m.w, h: m.h, data: m.data };
-      const found = findCorners(img, tpl, 900);
-      if (!found || !found.corners) {
-        self.postMessage({ id: m.id, type: 'process', ok: false, error: 'Không thấy đủ 4 dấu góc của phiếu' });
+      // Tìm góc ở vài cỡ ảnh; nếu vẫn không thấy thì dùng góc camera vừa thấy ở khung xem trước.
+      let found = null;
+      for (const side of [900, 1200, 640]) {
+        const f = findCorners(img, tpl, side);
+        if (f && f.corners && (!found || f.score > found.score)) found = f;
+        if (found && found.score >= 0.85) break;
+      }
+      if (!found && m.corners) found = { corners: m.corners, score: 0 };
+      if (!found) {
+        self.postMessage({ id: m.id, type: 'process', ok: false, code: 'corners',
+          error: 'Không thấy đủ 4 ô vuông đen ở góc phiếu' });
         return;
       }
       // Luôn đọc đủ mọi câu trên phiếu, để đổi số câu trong Cài đặt không phải chụp lại.
       const ALL = { p1: tpl.p1.length, p2: tpl.p2.length, p3: tpl.p3.length };
       const res = readSheet(img, found.corners, tpl, ALL);
+      const q = res.quality;
+      if (q.markersFound < q.markersTotal * (found.score ? 0.5 : 0.7)) {
+        self.postMessage({ id: m.id, type: 'process', ok: false, code: 'markers',
+          error: 'Phiếu bị che, cong hoặc chụp lệch nên không khớp được các ô' });
+        return;
+      }
       const regions = {};
       const want = [{ part: 'made' }, { part: 'sbd' }, ...res.flags.filter((f) => f.part !== 'photo')];
       for (const f of want) {

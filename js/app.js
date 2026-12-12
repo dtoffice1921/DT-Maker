@@ -255,13 +255,17 @@ async function scanQr(e, body) {
 function gradeTab(e, body) {
   const nk = Object.keys(e.keys || {}).length;
   const hint = h('div', { class: 'hint' }, 'Bấm "Mở camera" để bắt đầu');
+  const banner = h('div', { class: 'banner', hidden: true });
   const last = h('div', { class: 'last' });
+  const tally = h('p', { class: 'muted tally' });
   const video = h('video', { playsinline: true, muted: true });
   const overlay = h('canvas', { class: 'overlay' });
-  const stage = h('div', { class: 'stage' }, video, overlay, hint);
+  const stage = h('div', { class: 'stage' }, video, overlay, hint, banner);
+  const ui = { banner, last, tally, n: 0, mode: 'camera' };
   const filesIn = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async (ev) => {
     const fs = [...ev.target.files]; ev.target.value = '';
     let i = 0;
+    ui.mode = 'file'; ui.dups = 0; ui.errs = 0;
     for (const f of fs) {
       hint.textContent = `Đang đọc ảnh ${++i}/${fs.length}…`;
       try {
@@ -272,32 +276,85 @@ function gradeTab(e, body) {
         const d = g.getImageData(0, 0, w, hh).data;
         const gray = new Uint8Array(w * hh);
         for (let p = 0, q = 0; q < gray.length; p += 4, q++) gray[q] = (d[p] * 77 + d[p + 1] * 150 + d[p + 2] * 29) >> 8;
-        await handleFrame(e, { w, h: hh, data: gray }, last, f.name);
-      } catch (err) { toast(`${f.name}: ${err.message || err}`, 4000); }
+        await handleFrame(e, { w, h: hh, data: gray, final: true }, ui, f.name);
+      } catch (err) { ui.errs++; toast(`${f.name}: ${err.message || err}`, 4000); }
     }
-    hint.textContent = `Xong ${fs.length} ảnh`;
+    const extra = [ui.dups ? `${ui.dups} ảnh trùng phiếu đã chấm nên bỏ qua` : '', ui.errs ? `${ui.errs} ảnh không đọc được` : ''].filter(Boolean).join(', ');
+    hint.textContent = `Xong ${fs.length} ảnh` + (extra ? `: ${extra}` : '');
+    ui.mode = 'camera';
   } });
   const camBtn = h('button', { class: 'primary', onclick: async () => {
     if (camera) { stopCamera(); camBtn.textContent = 'Mở camera'; hint.textContent = 'Đã tắt camera'; return; }
+    sound.unlock();
     camera = new SheetCamera(video, overlay, worker, {
       onHint: (t) => { hint.textContent = t; },
-      onCapture: (frame) => handleFrame(e, frame, last),
+      onCapture: (frame) => handleFrame(e, frame, ui),
     });
     try { await camera.start(); camBtn.textContent = 'Tắt camera'; } catch { camera = null; toast('Không mở được camera. Trang cần chạy qua https và được cho phép dùng camera.', 5000); }
   } }, 'Mở camera');
-  put(body, 
+  put(body,
     nk ? null : h('div', { class: 'warn' }, 'Chưa có đáp án. Vẫn chấm được, nhưng điểm sẽ tính khi thầy nhập đáp án ở thẻ Đáp án.'),
     stage,
     h('div', { class: 'actions' }, camBtn,
-      h('button', { onclick: () => camera && camera.capture() }, 'Chụp ngay'),
+      h('button', { onclick: () => { sound.unlock(); if (camera) camera.capture(); } }, 'Chụp ngay'),
       h('button', { onclick: () => filesIn.click() }, 'Chọn ảnh có sẵn'), filesIn),
+    tally,
     last,
   );
 }
 
-async function handleFrame(e, frame, lastBox, label) {
-  const r = await ask({ type: 'process', w: frame.w, h: frame.h, data: frame.data }, [frame.data.buffer]);
-  if (!r.ok) { toast((label ? label + ': ' : '') + r.error, 3500); return null; }
+// Âm báo: tiếng cao khi chấm xong, tiếng trầm khi lỗi. Trình duyệt chỉ cho phát sau khi thầy bấm một nút.
+const sound = {
+  ctx: null,
+  unlock() {
+    try { if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)(); this.ctx.resume(); } catch { this.ctx = null; }
+  },
+  play(kind) {
+    const pat = { ok: [[880, 0, 0.12], [1320, 0.14, 0.16]], warn: [[880, 0, 0.12], [660, 0.16, 0.2]], err: [[220, 0, 0.35]] }[kind];
+    if (navigator.vibrate) navigator.vibrate(kind === 'err' ? [200, 80, 200] : kind === 'warn' ? [80, 60, 80] : 80);
+    const c = this.ctx; if (!c) return;
+    for (const [f, t, d] of pat) {
+      const o = c.createOscillator(), g = c.createGain();
+      o.frequency.value = f; o.type = 'sine';
+      g.gain.setValueAtTime(0.25, c.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + t + d);
+      o.connect(g).connect(c.destination); o.start(c.currentTime + t); o.stop(c.currentTime + t + d + 0.02);
+    }
+  },
+};
+
+// Hiện kết quả to trên khung camera, đủ lâu để thầy đọc. Bấm vào để tắt sớm.
+function showBanner(ui, kind, title, lines, buttons = [], ms = 3000) {
+  const b = ui.banner;
+  clearTimeout(ui.bannerTimer);
+  b.className = `banner ${kind}`;
+  b.replaceChildren(
+    h('div', { class: 'bIcon' }, kind === 'ok' ? '✓' : kind === 'err' ? '✕' : '!'),
+    h('div', { class: 'bTitle' }, title),
+    ...lines.map((l) => h('div', { class: 'bLine' }, l)),
+    buttons.length ? h('div', { class: 'actions' }, buttons) : null,
+  );
+  b.hidden = false;
+  b.onclick = (ev) => { if (ev.target === b || !ev.target.closest('button')) hide(); };
+  const hide = () => { b.hidden = true; if (camera) camera.pause(400); };
+  if (camera) camera.pause(ms);
+  ui.bannerTimer = setTimeout(() => { b.hidden = true; }, ms);
+  return hide;
+}
+
+const TIPS = {
+  corners: 'Đặt phiếu trên mặt bàn, chụp thẳng từ trên xuống, thấy đủ 4 ô vuông đen ở góc, không để ngón tay hay bóng điện thoại che góc.',
+  markers: 'Vuốt phẳng phiếu, chụp thẳng và đủ sáng, không để bóng che phiếu.',
+};
+
+async function handleFrame(e, frame, ui, label) {
+  const r = await ask({ type: 'process', w: frame.w, h: frame.h, data: frame.data, corners: frame.corners || null }, [frame.data.buffer]);
+  if (!r.ok) {
+    if (!frame.final) return 'retry';
+    if (ui.mode === 'file') { ui.errs = (ui.errs || 0) + 1; toast(`${label}: ${r.error}. ${TIPS[r.code] || ''}`, 5000); return 'error'; }
+    sound.play('err');
+    showBanner(ui, 'err', 'Chưa đọc được phiếu', [r.error + '.', TIPS[r.code] || 'Thầy chụp lại phiếu này.'], [], 5000);
+    return 'error';
+  }
   const img = await grayToJpeg(r.rect);
   const x = {
     id: uid(), examId: e.id, time: Date.now(), label: label || '',
@@ -305,10 +362,39 @@ async function handleFrame(e, frame, lastBox, label) {
     flags: r.flags, regions: r.regions, sharp: r.sharp, img, reviewed: false,
   };
   applyScore(x, e);
+
+  // Cùng SBD và cùng mã đề đã có trong bài này: không lưu thêm, hỏi thầy.
+  const known = !/[-*]/.test(x.sbd) ? (await sheets.byExam(e.id)).find((o) => o.sbd === x.sbd && o.made === x.made) : null;
+  if (known) {
+    if (ui.mode === 'file') { ui.dups = (ui.dups || 0) + 1; return 'dup'; }
+    sound.play('warn');
+    const hide = showBanner(ui, 'dup', 'Phiếu này đã chấm rồi', [
+      `SBD ${x.sbd}, mã đề ${x.made}: ${known.score ? fmt(known.score.total) + ' điểm' : 'chưa có điểm'}.`,
+      'Lần chụp này chưa lưu.',
+    ], [
+      h('button', { onclick: () => hide() }, 'Bỏ qua'),
+      h('button', { class: 'primary', onclick: async () => {
+        x.id = known.id; x.time = known.time; await sheets.put(x);
+        hide(); toast(`Đã lưu đè phiếu SBD ${x.sbd}`); showLast(x, ui.last);
+      } }, 'Lưu đè lần này'),
+    ], 6000);
+    return 'dup';
+  }
+
   await sheets.put(x);
   e.count = (e.count || 0) + 1; await exams.put(e);
-  showLast(x, lastBox);
-  return x;
+  ui.n++;
+  if (ui.tally) ui.tally.textContent = `Lượt này đã chấm ${ui.n} phiếu.`;
+  showLast(x, ui.last);
+  if (ui.mode !== 'file') {
+    const kind = x.status === 'ok' ? 'ok' : 'warn';
+    sound.play(kind);
+    showBanner(ui, kind, x.score ? `${fmt(x.score.total)} điểm` : 'Đã lưu phiếu', [
+      `SBD ${x.sbd} · mã đề ${x.made}`,
+      x.status === 'ok' ? 'Đã chấm xong. Đặt phiếu tiếp theo vào.' : statusText(x) + '. Xem ở thẻ Kết quả.',
+    ], [], 3000);
+  }
+  return 'ok';
 }
 
 function grayToJpeg({ w, h: hh, data }) {
@@ -405,16 +491,34 @@ async function sheetPage(id, app) {
   const bmp = await createImageBitmap(x.img);
   const s = e.settings;
   const n = counts(s);
+  const PART = { p1: 'Phần 1', p2: 'Phần 2', p3: 'Phần 3' };
+  const LT = ['a', 'b', 'c', 'd'];
+
+  // Ảnh ô của một câu, chỉ vẽ khi thầy bấm "Xem ảnh".
   const crop = (k) => {
     const r = x.regions[k];
     const c = h('canvas', { class: 'crop' });
     if (!r) return c;
-    const sc = Math.min(2, 560 / r.w);
+    const sc = Math.min(2, 520 / r.w);
     c.width = Math.round(r.w * sc); c.height = Math.round(r.h * sc);
     c.getContext('2d').drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
     return c;
   };
+  const photoToggle = (k) => {
+    const slot = h('div');
+    const btn = h('button', { class: 'link', onclick: () => {
+      if (slot.firstChild) { slot.replaceChildren(); btn.textContent = 'Xem ảnh'; } else { slot.replaceChildren(crop(k)); btn.textContent = 'Ẩn ảnh'; }
+    } }, 'Xem ảnh');
+    return [btn, slot];
+  };
+  const said = (part, v) => {
+    if (v === '*') return 'tô nhiều ô';
+    if (!v) return part === 'p3' ? 'chưa đọc được số nào' : 'không thấy ô nào tô';
+    if (part === 'p2') return v === 'D' ? 'Đúng' : 'Sai';
+    return v;
+  };
   const save = async () => { applyScore(x, e); await sheets.put(x); render(); };
+  const open = new Set(); // các câu bỏ trống thầy đang mở để chọn
 
   const head = h('div');
   const main = h('div');
@@ -429,37 +533,67 @@ async function sheetPage(id, app) {
       h('div', { class: 'st' }, statusText(x)),
       x.score ? h('div', { class: 'muted' }, `P1 ${fmt(x.score.p1)} · P2 ${fmt(x.score.p2)} · P3 ${fmt(x.score.p3)}`) : null));
 
-    // Mã đề và SBD luôn hiện kèm ảnh để thầy đối chiếu.
+    // Mã đề và SBD: một dòng mỗi thứ, ảnh chỉ hiện khi bấm.
     const codes = Object.keys(e.keys).sort();
+    const [mBtn, mSlot] = photoToggle('made');
     put(main, h('div', { class: 'item' + (!key ? ' bad' : '') },
-      h('div', { class: 'row' }, h('b', {}, 'Mã đề'), !key ? h('span', { class: 'warnText' }, statusText(x)) : null),
-      crop('made'),
-      h('div', { class: 'row' },
+      h('div', { class: 'row' }, h('span', {}, h('b', {}, 'Mã đề '),
+        !key ? h('span', { class: 'warnText' }, statusText(x)) : h('span', { class: 'muted' }, 'máy đọc ' + x.readMade)), mBtn),
+      h('div', { class: 'row left' },
         h('input', { value: x.made, inputmode: 'numeric', maxlength: 4, class: 'code', onchange: (ev) => { x.made = ev.target.value.trim(); save(); } }),
-        codes.length ? h('select', { onchange: (ev) => { if (ev.target.value) { x.made = ev.target.value; save(); } } },
-          h('option', { value: '' }, 'Chọn mã đề…'), codes.map((c) => h('option', { value: c, selected: c === x.made }, c))) : null)));
+        codes.length ? h('select', { class: 'short', onchange: (ev) => { if (ev.target.value) { x.made = ev.target.value; save(); } } },
+          h('option', { value: '' }, 'Chọn mã đề…'), codes.map((c) => h('option', { value: c, selected: c === x.made }, c))) : null),
+      mSlot));
+    const [sBtn, sSlot] = photoToggle('sbd');
     put(main, h('div', { class: 'item' },
-      h('b', {}, 'Số báo danh'), crop('sbd'),
-      h('input', { value: x.sbd, inputmode: 'numeric', class: 'code', onchange: (ev) => { x.sbd = ev.target.value.trim(); save(); } })));
+      h('div', { class: 'row' }, h('b', {}, 'Số báo danh'), sBtn),
+      h('input', { value: x.sbd, inputmode: 'numeric', class: 'code', onchange: (ev) => { x.sbd = ev.target.value.trim(); save(); } }),
+      sSlot));
 
-    const act = activeFlags(x, s);
-    const flagged = new Set(act.filter((f) => f.q != null).map((f) => `${f.part}:${f.q}`));
-    if (x.flags.some((f) => f.part === 'photo')) put(main, h('div', { class: 'warn' }, 'Ảnh mờ, nên chụp lại phiếu này cho chắc.'));
-    const list = act.filter((f) => f.q != null);
-    if (list.length) {
-      put(main, h('h3', {}, x.reviewed ? 'Các chỗ đã xem lại' : `Cần xem lại ${list.length} chỗ`));
-      const done = new Set();
-      for (const f of list) {
-        const k = `${f.part}:${f.q}`;
-        if (done.has(k)) continue; done.add(k);
-        put(main, questionEditor(f.part, f.q, list.filter((g) => `${g.part}:${g.q}` === k).map((g) => g.reason)));
+    if (x.flags.some((f) => f.part === 'photo')) put(main, h('div', { class: 'warn' }, 'Ảnh hơi mờ. Nếu thấy nhiều chỗ đọc sai, thầy chụp lại phiếu này.'));
+
+    // Những chỗ máy chưa chắc, mỗi câu một dòng bằng lời.
+    const act = activeFlags(x, s).filter((f) => f.q != null);
+    const byQ = new Map();
+    for (const f of act) { const k = `${f.part}:${f.q}`; if (!byQ.has(k)) byQ.set(k, []); byQ.get(k).push(f); }
+    if (byQ.size) {
+      const names = [...byQ.values()].map((fs) => `câu ${fs[0].q + 1} ${PART[fs[0].part].toLowerCase()}`);
+      put(main, h('h3', {}, x.reviewed ? 'Các chỗ đã xem lại' : `Cần xem lại ${byQ.size} câu`),
+        x.reviewed ? null : h('p', { class: 'muted' }, `Máy chưa chắc ở ${names.join(', ')}. Thầy bấm vào đáp án học sinh đã tô; nếu máy đọc đúng thì để nguyên.`));
+      for (const fs of byQ.values()) {
+        const { part, q } = fs[0];
+        let text;
+        if (part === 'p2') {
+          text = fs.map((f) => `ý ${LT[f.item]}: ${f.reason.toLowerCase()}, máy đọc là ${said('p2', (x.read.p2[q] || [])[f.item])}`).join('; ');
+        } else {
+          text = `${fs[0].reason}, máy đọc là ${said(part, x.read[part][q])}`;
+        }
+        put(main, editor(part, q, text, true));
       }
-      if (!x.reviewed) put(main, h('button', { class: 'primary big', onclick: () => { x.reviewed = true; save(); toast('Đã xác nhận phiếu'); } }, 'Đã xem, xác nhận điểm'));
+      if (!x.reviewed) put(main, h('button', { class: 'primary big', onclick: () => { x.reviewed = true; save(); toast('Đã xác nhận phiếu'); } }, 'Đã xem xong, xác nhận điểm'));
+    }
+
+    // Câu bỏ trống: liệt kê gọn, bấm vào câu nào thì mở chỗ chọn câu đó.
+    const blanks = [];
+    for (const p of ['p1', 'p2', 'p3']) for (let q = 0; q < n[p]; q++) {
+      if (byQ.has(`${p}:${q}`)) continue;
+      const v = x.answers[p][q];
+      const empty = p === 'p2' ? !(v || []).some((t) => t === 'D' || t === 'S') : !v;
+      if (empty) blanks.push([p, q]);
+    }
+    if (blanks.length) {
+      put(main, h('h3', {}, `Bỏ trống ${blanks.length} câu`),
+        h('p', { class: 'muted' }, 'Bấm vào câu để chọn đáp án nếu học sinh có tô mà máy không thấy.'),
+        h('div', { class: 'chips' }, blanks.map(([p, q]) => h('button', {
+          class: open.has(`${p}:${q}`) ? 'on' : '',
+          onclick: () => { const k = `${p}:${q}`; if (open.has(k)) open.delete(k); else open.add(k); render(); },
+        }, `${PART[p]} câu ${q + 1}`))));
+      for (const [p, q] of blanks) if (open.has(`${p}:${q}`)) put(main, editor(p, q, 'Máy không thấy ô nào tô', false));
     }
 
     put(main, h('details', {}, h('summary', {}, 'Xem và sửa mọi câu'),
-      ...['p1', 'p2', 'p3'].flatMap((p) => Array.from({ length: n[p] }, (_, q) => (flagged.has(`${p}:${q}`) ? null : questionEditor(p, q, []))))));
-    put(main, h('details', {}, h('summary', {}, 'Ảnh phiếu đã nắn'), h('img', { src: URL.createObjectURL(x.img), class: 'full' })));
+      ...['p1', 'p2', 'p3'].flatMap((p) => Array.from({ length: n[p] }, (_, q) => editor(p, q, null, false)))));
+    put(main, h('details', {}, h('summary', {}, 'Ảnh cả phiếu'), h('img', { src: URL.createObjectURL(x.img), class: 'full' })));
     put(main, h('button', { class: 'danger', onclick: async () => {
       if (!confirm('Xoá phiếu này?')) return;
       await sheets.del(x.id); e.count = Math.max(0, (e.count || 1) - 1); await exams.put(e);
@@ -467,31 +601,36 @@ async function sheetPage(id, app) {
     } }, 'Xoá phiếu'));
   }
 
-  function questionEditor(part, q, reasons) {
+  // Một câu gọn trên một khối: tên câu, lời báo, các nút chọn, ảnh khi cần.
+  function editor(part, q, text, flagged) {
     const key = e.keys[x.made];
-    const box = h('div', { class: 'item' + (reasons.length ? ' flag' : '') });
-    const label = part === 'p1' ? `Phần 1, câu ${q + 1}` : part === 'p2' ? `Phần 2, câu ${q + 1}` : `Phần 3, câu ${q + 1}`;
+    const k = `${part}:${q}`;
     const changed = JSON.stringify(x.answers[part][q]) !== JSON.stringify(x.read[part][q]);
-    put(box, h('div', { class: 'row' }, h('b', {}, label), reasons.length ? h('span', { class: 'warnText' }, reasons[0]) : null, changed ? h('span', { class: 'muted' }, 'đã sửa') : null));
-    put(box, crop(`${part}:${q}`));
+    const [pBtn, pSlot] = photoToggle(k);
+    const box = h('div', { class: 'item q' + (flagged ? ' flag' : '') },
+      h('div', { class: 'row' },
+        h('span', {}, h('b', {}, `${PART[part]}, câu ${q + 1}`), changed ? h('span', { class: 'muted' }, ' · đã sửa') : null),
+        pBtn),
+      text ? h('div', { class: flagged ? 'warnText' : 'muted' }, text) : null);
     if (part === 'p1') {
       const cur = x.answers.p1[q];
       put(box, h('div', { class: 'choices' }, ['A', 'B', 'C', 'D', ''].map((v) => h('button', {
         class: (cur === v ? 'on' : '') + (key && key.p1[q] === v && v ? ' key' : ''),
         onclick: () => { x.answers.p1[q] = v; save(); },
-      }, v || 'Bỏ trống'))));
+      }, v || 'Trống'))));
     } else if (part === 'p2') {
       const cur = x.answers.p2[q] || [];
-      put(box, h('div', { class: 'tf' }, ['a', 'b', 'c', 'd'].map((lt, j) => h('div', {}, h('span', {}, lt),
+      put(box, h('div', { class: 'tf' }, LT.map((lt, j) => h('div', {}, h('span', {}, lt),
         ['D', 'S'].map((v) => h('button', {
           class: (cur[j] === v ? 'on' : '') + (key && key.p2[q] && key.p2[q][j] === v ? ' key' : ''),
           onclick: () => { const a = [...(x.answers.p2[q] || ['', '', '', ''])]; a[j] = a[j] === v ? '' : v; x.answers.p2[q] = a; save(); },
         }, v === 'D' ? 'Đ' : 'S'))))));
     } else {
-      put(box, h('div', { class: 'row' },
-        h('input', { value: x.answers.p3[q] || '', inputmode: 'decimal', class: 'code', onchange: (ev) => { x.answers.p3[q] = ev.target.value.trim().replace('.', ','); save(); } }),
+      put(box, h('div', { class: 'row left' },
+        h('input', { value: x.answers.p3[q] || '', inputmode: 'decimal', class: 'code', placeholder: 'Trống', onchange: (ev) => { x.answers.p3[q] = ev.target.value.trim().replace('.', ','); save(); } }),
         key ? h('span', { class: 'muted' }, 'Đáp án: ', key.p3[q] || '') : null));
     }
+    put(box, pSlot);
     return box;
   }
 

@@ -1,5 +1,5 @@
 // Lưu sẵn các tệp của trang để dùng được khi mất mạng.
-const CACHE = 'dt-maker-v3';
+const CACHE = 'dt-maker-v4';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'vendor/jsQR.js',
   'js/app.js', 'js/camera.js', 'js/keys.js', 'js/omr.js', 'js/qr.js', 'js/scoring.js', 'js/store.js', 'js/template.js', 'js/worker.js', 'js/xlsx.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];

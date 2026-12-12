@@ -13,7 +13,9 @@ export class SheetCamera {
     this.busy = false;
     this.history = [];
     this.armed = true; // chỉ chụp lại sau khi phiếu cũ đã rời khung
-    this.lostCount = 0;
+    this.lostSince = 0;
+    this.pauseUntil = 0;
+    this.fails = 0;
     this.seq = 0;
   }
 
@@ -63,35 +65,50 @@ export class SheetCamera {
   async loop() {
     while (this.running) {
       const vw = this.video.videoWidth, vh = this.video.videoHeight;
-      if (!vw || this.busy) { await sleep(120); continue; }
+      if (!vw || this.busy || Date.now() < this.pauseUntil) { await sleep(120); continue; }
       const s = 640 / Math.max(vw, vh);
       const w = Math.round(vw * s), h = Math.round(vh * s);
       const data = this.grayOf(this.small, w, h);
       const r = await this.ask({ type: 'detect', w, h, data }, [data.buffer]);
       if (!this.running) break;
+      if (this.busy || Date.now() < this.pauseUntil) continue;
       this.draw(r.found ? r.found.corners : null, w, h);
+      const now = Date.now();
       if (!r.found) {
         this.history = [];
-        if (++this.lostCount >= 2) this.armed = true;
-        this.onHint(this.armed ? 'Đưa cả phiếu vào khung, thấy đủ 4 ô vuông đen ở góc' : 'Đã chấm phiếu này. Đặt phiếu tiếp theo vào');
+        if (!this.lostSince) this.lostSince = now;
+        // Chỉ coi là phiếu mới khi phiếu cũ đã rời khung hơn 1 giây.
+        if (now - this.lostSince > 1000) this.armed = true;
+        this.onHint(this.armed ? 'Đưa cả phiếu vào khung, thấy đủ 4 ô vuông đen ở góc' : 'Đã chấm phiếu này. Lấy phiếu ra, đặt phiếu tiếp theo vào');
         await sleep(60);
         continue;
       }
-      this.lostCount = 0;
+      this.lostSince = 0;
       const c = r.found.corners;
       this.history.push(c);
-      if (this.history.length > 3) this.history.shift();
-      const stable = this.history.length === 3 && this.history.every((p) => moved(p, c) < 0.012 * Math.max(w, h));
-      if (!this.armed) { this.onHint('Đã chấm phiếu này. Đặt phiếu tiếp theo vào'); continue; }
+      if (this.history.length > 4) this.history.shift();
+      const stable = this.history.length === 4 && this.history.every((p) => moved(p, c) < 0.01 * Math.max(w, h));
+      if (!this.armed) { this.onHint('Đã chấm phiếu này. Lấy phiếu ra, đặt phiếu tiếp theo vào'); continue; }
       if (!stable) { this.onHint('Giữ yên điện thoại…'); continue; }
-      this.armed = false;
       this.history = [];
-      await this.capture();
+      const hint = c.map(([x, y]) => [x / w, y / h]); // góc theo tỉ lệ khung hình, để luồng đọc dùng khi cần
+      const ok = await this.capture(hint);
+      if (ok === 'retry') {
+        // Chưa đọc được: thử lại ngay ở lần phiếu đứng yên kế tiếp, tối đa 3 lần rồi mới báo lỗi.
+        this.fails = (this.fails || 0) + 1;
+        if (this.fails < 3) { this.onHint('Chưa rõ, đang thử lại… giữ yên'); continue; }
+      }
+      this.fails = 0;
+      // Lỗi thì vẫn chờ để tự chụp lại phiếu đó sau khi thầy đọc thông báo; chấm xong thì chờ phiếu mới.
+      if (ok !== 'error') this.armed = false;
     }
   }
 
+  // Tạm dừng tự chụp (để thầy kịp đọc kết quả).
+  pause(ms) { this.pauseUntil = Date.now() + ms; this.history = []; }
+
   // Chụp khung hình ở độ phân giải đầy đủ và gửi đi nhận diện.
-  async capture() {
+  async capture(hint) {
     this.busy = true;
     try {
       const vw = this.video.videoWidth, vh = this.video.videoHeight;
@@ -99,8 +116,8 @@ export class SheetCamera {
       const w = Math.round(vw * s), h = Math.round(vh * s);
       const data = this.grayOf(this.full, w, h);
       this.onHint('Đang đọc phiếu…');
-      if (navigator.vibrate) navigator.vibrate(40);
-      await this.onCapture({ w, h, data });
+      const corners = hint ? hint.map(([x, y]) => [x * w, y * h]) : null;
+      return await this.onCapture({ w, h, data, corners, final: !hint || (this.fails || 0) >= 2 });
     } finally {
       this.busy = false;
     }
