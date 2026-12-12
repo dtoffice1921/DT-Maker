@@ -1,7 +1,7 @@
 // Lưu sẵn mọi tệp của trang để chấm được khi không có mạng.
 // Có mạng: lấy bản mới nhất từ máy chủ (chờ tối đa 4 giây), rồi cất lại vào bộ nhớ.
 // Mất mạng hoặc mạng quá chậm: dùng bản đã cất.
-const VERSION = '2026-12-12-1';
+const VERSION = '2026-12-12-2';
 const CACHE = 'dt-maker-' + VERSION;
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'vendor/jsQR.js',
   'js/app.js', 'js/camera.js', 'js/keys.js', 'js/omr.js', 'js/qr.js', 'js/scoring.js', 'js/store.js', 'js/template.js', 'js/worker.js', 'js/xlsx.js',

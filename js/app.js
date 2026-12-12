@@ -97,7 +97,7 @@ async function route() {
 async function homePage(app) {
   const list = await exams.all();
   put(app, 
-    h('header', {}, h('h1', {}, 'DT Maker'), h('p', { class: 'sub' }, 'Chấm trắc nghiệm bằng camera, phiếu TNMaker mã đề 4 số')),
+    h('header', { class: 'home-head' }, h('div', { class: 'logo' }, 'DTM'), h('div', {}, h('h1', {}, 'DT Maker'), h('p', { class: 'sub' }, 'Chấm trắc nghiệm bằng camera, phiếu TNMaker mã đề 4 số'))),
     h('button', { class: 'primary big', onclick: newExam }, '+ Tạo bài kiểm tra'),
     list.length ? h('ul', { class: 'cards' }, list.map((e) => h('li', {},
       h('a', { href: `#/exam/${e.id}` }, h('b', {}, e.name), h('span', {}, `${Object.keys(e.keys || {}).length} mã đề · ${e.count || 0} bài đã chấm`)),
