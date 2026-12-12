@@ -358,17 +358,25 @@ function measureBubble(rimg, cx, cy, r) {
   // (độ tối từ khoảng 0,08), vì ô trống trên ảnh nhiễu đôi khi cũng có chấm sáng hơn giấy.
   const gr = 0.7 * r, gs = Math.max(0.5, gr / 7), glareLvl = paper * 1.04;
   let nIn = 0, nGlare = 0;
+  const inner = [];
   for (let y = -gr; y <= gr + 1e-9; y += gs) for (let x = -gr; x <= gr + 1e-9; x += gs) {
     if (x * x + y * y > gr * gr) continue;
     nIn++;
-    if (px(cx + x, cy + y) > glareLvl) nGlare++;
+    const v = px(cx + x, cy + y);
+    inner.push(v);
+    if (v > glareLvl) nGlare++;
   }
+  // Độ phủ: nửa sáng hơn của lòng ô đậm cỡ nào so với phần đậm nhất. Ô tô kín thì gần đều,
+  // ô chỉ tô nửa (◐) thì nửa kia vẫn là giấy trắng.
+  inner.sort((a, b) => a - b);
+  const dq = (q) => Math.max(0, 1 - inner[Math.min(inner.length - 1, Math.floor(inner.length * q))] / paper);
+  const cov = (dq(0.6) + dq(0.7) + dq(0.8) + dq(0.9)) / 4 / Math.max(dq(0.1), 0.02);
   const glare = nIn ? nGlare / nIn : 0;
   const dark = Math.max(0, Math.min(1, 1 - best / paper));
   const hasLead = Math.max(0, Math.min(1, (dark - 0.06) / 0.03));
   const fill = Math.min(1, dark + GLARE_WEIGHT * glare * hasLead);
   const fillCenter = Math.max(0, Math.min(1, 1 - center / paper));
-  return { fill, dark, glare, fillCenter, dx: bx / r, dy: by / r };
+  return { fill, dark, glare, cov, fillCenter, dx: bx / r, dy: by / r };
 }
 
 // Ngưỡng Otsu trên các giá trị độ đậm của một phiếu.
@@ -414,6 +422,22 @@ function decide(fills, cal) {
   const s1 = (f1 - emptyLvl) / gap, s2 = (f2 - emptyLvl) / gap;
   if (s1 >= 0.5 && s2 <= 0.55 && s1 - s2 >= 0.45 && f1 >= 1.6 * Math.max(f2, emptyLvl)) {
     return { value: idx[0], flag: false };
+  }
+  return d;
+}
+
+// Như decide, nhưng khi hai ô cùng đậm mà một ô chỉ tô một nửa (nửa kia là giấy, không phải loá sáng)
+// còn ô kia tô kín và đậm hơn, thì nhận ô tô kín: học sinh thường tô dở một ô rồi đổi ý.
+function decideBubbles(bs, cal) {
+  const fills = bs.map((b) => b.fill);
+  const d = decide(fills, cal);
+  if (!d.flag && d.value !== -2) return d;
+  const cand = bs.map((b, i) => i).filter((i) => fills[i] > cal.lo);
+  if (cand.length !== 2) return d;
+  const [a, b] = cand.sort((x, y) => fills[y] - fills[x]);
+  const A = bs[a], B = bs[b];
+  if (A.fill >= cal.T && A.fill - B.fill >= 0.03 && (A.cov ?? 1) >= 0.45 && (B.cov ?? 1) < 0.35 && B.glare < 0.03) {
+    return { value: a, flag: false };
   }
   return d;
 }
@@ -523,12 +547,12 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
   const madeStr = readDigits(made, 'made');
 
   const ans1 = p1.map((q, i) => {
-    const d = decide(q.map((b) => b.fill), cal);
+    const d = decideBubbles(q, cal);
     if (d.flag) flags.push({ part: 'p1', q: i, reason: d.reason });
     return d.value >= 0 ? P1_LABELS[d.value] : (d.value === -2 ? '*' : '');
   });
   const ans2 = p2.map((q, i) => q.map((it, k) => {
-    const d = decide(it.map((b) => b.fill), cal);
+    const d = decideBubbles(it, cal);
     if (d.flag) flags.push({ part: 'p2', q: i, item: k, reason: d.reason });
     return d.value >= 0 ? P2_LABELS[d.value] : (d.value === -2 ? '*' : '');
   }));
@@ -536,8 +560,23 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
     let s = '';
     let gapSeen = false, bad = false;
     const reasons = [];
+    // Cột có một ô nổi riêng (các ô khác trong cột đều trắng như nhau) mà câu đã có chữ số khác đọc chắc:
+    // đó là chữ số học sinh tô nhạt hoặc bị loá, không phải vết tẩy, vì vết tẩy hiếm khi đứng một mình
+    // mà không kèm ô nào khác nhỉnh lên.
+    const ds = q.map((col) => decideColumn(col.map((b) => b.fill), cal));
+    const hasSure = ds.some((d) => !d.flag && d.value >= 0);
     q.forEach((col, c) => {
-      const d = decideColumn(col.map((b) => b.fill), cal);
+      let d = ds[c];
+      // Chữ số liền nhau từ trái sang: chỉ nhận ô nhạt khi cột ngay trước đã có chữ số
+      // (hay cột đầu mà cột kế bên đọc chắc), để vệt tối cuối phiếu không thành chữ số thừa.
+      const nextTo = c === 0 ? (ds[1] && !ds[1].flag && ds[1].value >= 0) : s.length === c;
+      if (d.flag && hasSure && nextTo) {
+        const fills = col.map((b) => b.fill);
+        const sorted = fills.slice().sort((a, b) => a - b);
+        const m = sorted[sorted.length >> 1];
+        const r1 = sorted[sorted.length - 1] - m, r2 = sorted[sorted.length - 2] - m;
+        if (r1 >= cal.relLo && r1 >= 3 * Math.max(r2, 0.015)) d = { value: fills.indexOf(sorted[sorted.length - 1]), flag: false };
+      }
       if (d.flag) reasons.push(d.reason);
       let ch = '';
       if (d.value === -2) { ch = '*'; bad = true; } else if (d.value >= 0) {
