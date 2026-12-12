@@ -51,7 +51,35 @@ function stopCamera() { if (camera) { camera.stop(); camera = null; } }
 
 window.addEventListener('hashchange', route);
 window.addEventListener('load', () => { persist(); route(); });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+// Ứng dụng cài trên điện thoại: lưu sẵn để chạy khi mất mạng, báo khi có bản mới.
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then((reg) => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 30 * 60 * 1000);
+  }).catch(() => {});
+  // Bản mới đã cài xong: báo để thầy tải lại khi tiện (không tự tải lại giữa lúc đang chấm).
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) showUpdate(); });
+}
+
+function showUpdate() {
+  if (document.querySelector('.update')) return;
+  document.body.append(h('div', { class: 'update' },
+    h('span', {}, 'Có bản mới của DT Maker.'),
+    h('button', { onclick: () => location.reload() }, 'Tải lại'),
+    h('button', { class: 'x', onclick: (ev) => ev.target.parentElement.remove() }, 'Để sau')));
+}
+
+// Dòng nhỏ báo đang không có mạng, để thầy biết vẫn chấm được.
+function netBadge() {
+  let b = document.querySelector('.offline');
+  if (navigator.onLine) { if (b) b.remove(); return; }
+  if (!b) document.body.append(h('div', { class: 'offline' }, 'Đang không có mạng. Vẫn chấm được, dữ liệu lưu trên máy.'));
+}
+window.addEventListener('online', netBadge);
+window.addEventListener('offline', netBadge);
+window.addEventListener('load', netBadge);
 
 // Mỗi lần chuyển trang vẽ vào một khung mới, để hai lần chuyển nhanh liên tiếp không vẽ chồng lên nhau.
 async function route() {
