@@ -1,6 +1,6 @@
 // Luồng phụ: nhận diện phiếu để màn hình không bị đứng.
 import tpl from './template.js';
-import { findCorners, downscale, sharpness, readSheet, regionOf } from './omr.js';
+import { findCorners, downscale, sharpness, readSheet, regionOf, sheetPrint } from './omr.js';
 
 const BLUR = 12; // dưới mức này ảnh phiếu đã nắn bị xem là mờ (đo trên phiếu giả lập; chỉnh lại khi có ảnh thật)
 
@@ -11,7 +11,10 @@ self.onmessage = (e) => {
       // Khung hình xem trước: chỉ tìm 4 góc và đo độ nét.
       const img = { w: m.w, h: m.h, data: m.data };
       const found = findCorners(img, tpl, 640);
-      self.postMessage({ id: m.id, type: 'detect', found: found && found.corners ? found : null, sharp: sharpness(downscale(img, 640).img) });
+      const ok = found && found.corners;
+      // Dấu vân của phiếu trong khung, để biết đã thay phiếu mới chưa.
+      const print = ok ? sheetPrint(img, found.corners, tpl) : null;
+      self.postMessage({ id: m.id, type: 'detect', found: ok ? found : null, print, sharp: sharpness(downscale(img, 640).img) });
     } else if (m.type === 'process') {
       const img = { w: m.w, h: m.h, data: m.data };
       // Tìm góc ở vài cỡ ảnh; nếu vẫn không thấy thì dùng góc camera vừa thấy ở khung xem trước.

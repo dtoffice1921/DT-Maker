@@ -5,7 +5,7 @@ import { defaultSettings, validateSettings, maxScore, counts, score, fmt, LIMITS
 import { parseQrText, parseKeySheet, checkKeys, keyToString } from './keys.js';
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
-import { SheetCamera } from './camera.js';
+import { SheetCamera, dropKept, hasKept } from './camera.js';
 import { nameRegion, bubbleCenters, scoreRegion } from './omr.js';
 import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
 import TEMPLATE from './template.js';
@@ -49,7 +49,8 @@ function toast(msg, ms = 2600) {
 }
 
 let camera = null;
-function stopCamera() { if (camera) { camera.stop(); camera = null; } }
+// keep: chỉ chuyển thẻ thì giữ camera thêm một lúc để quay lại không phải cho phép camera lần nữa.
+function stopCamera(keep = false) { if (camera) { camera.stop(keep); camera = null; } }
 
 // ------------------------------------------------------------------ điều hướng
 
@@ -101,6 +102,7 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
 if (location.protocol === 'https:') {
   window.addEventListener('load', () => setTimeout(() => checkUpdate(), 1500));
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+  window.addEventListener('pagehide', () => { stopCamera(); dropKept(); });
   window.addEventListener('pageshow', (ev) => { if (ev.persisted) checkUpdate(); });
   window.addEventListener('focus', () => checkUpdate());
   window.addEventListener('online', () => checkUpdate());
@@ -134,7 +136,7 @@ window.addEventListener('load', netBadge);
 
 // Mỗi lần chuyển trang vẽ vào một khung mới, để hai lần chuyển nhanh liên tiếp không vẽ chồng lên nhau.
 async function route() {
-  stopCamera();
+  stopCamera(true);
   if (pendingUpdate && !busy() && reloadForUpdate(pendingUpdate)) return;
   const [, page, id, tab] = (location.hash.slice(1) || '/').split('/');
   const view = document.createElement('div');
@@ -366,20 +368,25 @@ function gradeTab(e, body) {
     hint.textContent = `Xong ${fs.length} ảnh` + (extra ? `: ${extra}` : '');
     ui.mode = 'camera';
   } });
-  const camBtn = h('button', { class: 'primary', onclick: async () => {
-    if (camera) { stopCamera(); camBtn.textContent = 'Mở camera'; hint.textContent = 'Đã tắt camera'; return; }
-    sound.unlock();
+  const openCam = async () => {
     camera = new SheetCamera(video, overlay, worker, {
       onHint: (t) => { hint.textContent = t; },
       onCapture: (frame) => handleFrame(e, frame, ui),
     });
     try { await camera.start(); camBtn.textContent = 'Tắt camera'; } catch { camera = null; toast('Không mở được camera. Trang cần chạy qua https và được cho phép dùng camera.', 5000); }
+  };
+  const camBtn = h('button', { class: 'primary', onclick: async () => {
+    if (camera) { stopCamera(); dropKept(); camBtn.textContent = 'Mở camera'; hint.textContent = 'Đã tắt camera'; return; }
+    sound.unlock();
+    await openCam();
   } }, 'Mở camera');
+  // Vừa chuyển thẻ khi camera đang mở: mở lại luôn bằng camera đang giữ, không hỏi quyền.
+  if (hasKept()) setTimeout(openCam);
   put(body,
     nk ? null : h('div', { class: 'warn' }, 'Chưa có đáp án. Vẫn chấm được, nhưng điểm sẽ tính khi thầy nhập đáp án ở thẻ Đáp án.'),
     stage,
     h('div', { class: 'actions' }, camBtn,
-      h('button', { onclick: () => { sound.unlock(); if (camera) camera.capture(); } }, 'Chụp ngay'),
+      h('button', { onclick: () => { sound.unlock(); if (camera) camera.snap(); else toast('Thầy bấm "Mở camera" trước'); } }, 'Chụp ngay'),
       h('button', { onclick: () => filesIn.click() }, 'Chọn ảnh có sẵn'), filesIn),
     tally,
     last,
@@ -414,8 +421,8 @@ function showBanner(ui, kind, title, lines, buttons = [], ms = 3000) {
     h('div', { class: 'bIcon' }, kind === 'ok' ? '✓' : kind === 'err' ? '✕' : '!'),
     h('div', { class: 'bTitle' }, title),
     ...lines.map((l) => h('div', { class: 'bLine' }, l)),
-    buttons.length ? h('div', { class: 'actions' }, buttons) : null,
-  );
+    ...(buttons.length ? [h('div', { class: 'actions' }, buttons)] : []),
+  ); // replaceChildren in chữ "null" nếu đưa null vào, nên chỉ thêm khi có nút
   b.hidden = false;
   b.onclick = (ev) => { if (ev.target === b || !ev.target.closest('button')) hide(); };
   const hide = () => { b.hidden = true; if (camera) camera.pause(400); };
@@ -447,24 +454,28 @@ async function handleFrame(e, frame, ui, label) {
   applyScore(x, e);
 
   // Cùng SBD và cùng mã đề đã có trong bài này: không lưu thêm, hỏi thầy.
-  const known = !/[-*]/.test(x.sbd) ? (await sheets.byExam(e.id)).find((o) => o.sbd === x.sbd && o.made === x.made) : null;
+  let known = !/[-*]/.test(x.sbd) ? (await sheets.byExam(e.id)).find((o) => o.sbd === x.sbd && o.made === x.made) : null;
+  // Học sinh không tô SBD: phiếu vừa chấm xong mà mọi câu trả lời và mã đề y hệt thì là chụp lại cùng phiếu.
+  if (!known && ui.lastSaved && Date.now() - ui.lastSaved.time < 180000 && ui.lastSaved.made === x.made
+    && JSON.stringify(ui.lastSaved.read) === JSON.stringify(x.read)) known = await sheets.get(ui.lastSaved.id).catch(() => null);
   if (known) {
     if (ui.mode === 'file') { ui.dups = (ui.dups || 0) + 1; return 'dup'; }
     sound.play('warn');
     const hide = showBanner(ui, 'dup', 'Phiếu này đã chấm rồi', [
-      `SBD ${x.sbd}, mã đề ${x.made}: ${known.score ? fmt(known.score.total) + ' điểm' : 'chưa có điểm'}.`,
+      `${/[-*]/.test(x.sbd) ? 'Phiếu vừa chấm' : 'SBD ' + x.sbd}, mã đề ${x.made}: ${known.score ? fmt(known.score.total) + ' điểm' : 'chưa có điểm'}.`,
       'Lần chụp này chưa lưu.',
     ], [
       h('button', { onclick: () => hide() }, 'Bỏ qua'),
       h('button', { class: 'primary', onclick: async () => {
         x.id = known.id; x.time = known.time; await sheets.put(x);
-        hide(); toast(`Đã lưu đè phiếu SBD ${x.sbd}`); showLast(x, ui.last);
+        hide(); toast(`Đã lưu đè phiếu${/[-*]/.test(x.sbd) ? "" : " SBD " + x.sbd}`); showLast(x, ui.last);
       } }, 'Lưu đè lần này'),
     ], 6000);
     return 'dup';
   }
 
   await sheets.put(x);
+  ui.lastSaved = { id: x.id, time: Date.now(), made: x.made, read: x.read };
   e.count = (e.count || 0) + 1; await exams.put(e);
   ui.n++;
   if (ui.tally) ui.tally.textContent = `Lượt này đã chấm ${ui.n} phiếu.`;

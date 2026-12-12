@@ -1,4 +1,5 @@
 // Camera điện thoại: xem trước, tìm 4 dấu góc liên tục và tự chụp khi phiếu đứng yên.
+import { printDiff } from './omr.js';
 
 export class SheetCamera {
   constructor(video, overlay, worker, { onCapture, onHint }) {
@@ -17,10 +18,16 @@ export class SheetCamera {
     this.pauseUntil = 0;
     this.fails = 0;
     this.seq = 0;
+    this.lostFrames = 0;   // số khung hình liền nhau không thấy phiếu
+    this.newFrames = 0;    // số khung hình liền nhau thấy phiếu khác phiếu vừa chấm
+    this.lastPrint = null; // dấu vân phiếu vừa chấm
+    this.seen = null;      // phiếu thấy gần nhất trong khung xem trước
   }
 
   async start() {
-    this.stream = await navigator.mediaDevices.getUserMedia({
+    // Dùng lại camera vừa tắt khi chuyển thẻ (nếu còn), để iPhone không hỏi quyền camera lần nữa.
+    const kept = takeKept();
+    this.stream = kept || await navigator.mediaDevices.getUserMedia({
       audio: false,
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 } },
     });
@@ -30,9 +37,13 @@ export class SheetCamera {
     this.loop();
   }
 
-  stop() {
+  // keep: giữ camera mở thêm một lúc (khi chỉ chuyển thẻ), quay lại thẻ Chấm thì dùng tiếp không phải hỏi quyền.
+  stop(keep = false) {
     this.running = false;
-    if (this.stream) this.stream.getTracks().forEach((t) => t.stop());
+    if (this.stream) {
+      if (keep) keepStream(this.stream); else this.stream.getTracks().forEach((t) => t.stop());
+    }
+    this.video.srcObject = null;
     this.stream = null;
   }
 
@@ -73,26 +84,32 @@ export class SheetCamera {
       if (!this.running) break;
       if (this.busy || Date.now() < this.pauseUntil) continue;
       this.draw(r.found ? r.found.corners : null, w, h);
-      const now = Date.now();
       if (!r.found) {
         this.history = [];
-        if (!this.lostSince) this.lostSince = now;
-        // Chỉ coi là phiếu mới khi phiếu cũ đã rời khung hơn 1 giây.
-        if (now - this.lostSince > 1000) this.armed = true;
+        // Phiếu rời khung (hay bị tay che khi rút phiếu) chừng nửa giây là coi như sẽ có phiếu mới.
+        if (++this.lostFrames >= 3) this.armed = true;
+        this.newFrames = 0;
         this.onHint(this.armed ? 'Đưa cả phiếu vào khung, thấy đủ 4 ô vuông đen ở góc' : 'Đã chấm phiếu này. Lấy phiếu ra, đặt phiếu tiếp theo vào');
         await sleep(60);
         continue;
       }
-      this.lostSince = 0;
+      this.lostFrames = 0;
       const c = r.found.corners;
+      this.seen = { corners: c.map(([x, y]) => [x / w, y / h]), print: r.print, t: Date.now() };
+      if (!this.armed) {
+        // Rút phiếu khỏi chồng thì phiếu bên dưới hiện ra ngay chỗ cũ: nhận ra phiếu mới nhờ dấu vân
+        // (vết tô, họ tên) khác phiếu vừa chấm, không cần đưa phiếu ra khỏi khung.
+        if (printDiff(r.print, this.lastPrint) > 0.035) this.newFrames++; else this.newFrames = 0;
+        if (this.newFrames >= 2) { this.armed = true; this.newFrames = 0; this.history = []; }
+        else { this.onHint('Đã chấm phiếu này. Lấy phiếu ra, đặt phiếu tiếp theo vào'); continue; }
+      }
       this.history.push(c);
-      if (this.history.length > 4) this.history.shift();
-      const stable = this.history.length === 4 && this.history.every((p) => moved(p, c) < 0.01 * Math.max(w, h));
-      if (!this.armed) { this.onHint('Đã chấm phiếu này. Lấy phiếu ra, đặt phiếu tiếp theo vào'); continue; }
+      if (this.history.length > 3) this.history.shift();
+      const stable = this.history.length === 3 && this.history.every((p) => moved(p, c) < 0.015 * Math.max(w, h));
       if (!stable) { this.onHint('Giữ yên điện thoại…'); continue; }
       this.history = [];
-      const hint = c.map(([x, y]) => [x / w, y / h]); // góc theo tỉ lệ khung hình, để luồng đọc dùng khi cần
-      const ok = await this.capture(hint);
+      const print = r.print;
+      const ok = await this.capture(this.seen.corners);
       if (ok === 'retry') {
         // Chưa đọc được: thử lại ngay ở lần phiếu đứng yên kế tiếp, tối đa 3 lần rồi mới báo lỗi.
         this.fails = (this.fails || 0) + 1;
@@ -100,15 +117,26 @@ export class SheetCamera {
       }
       this.fails = 0;
       // Lỗi thì vẫn chờ để tự chụp lại phiếu đó sau khi thầy đọc thông báo; chấm xong thì chờ phiếu mới.
-      if (ok !== 'error') this.armed = false;
+      if (ok !== 'error') this.done(print);
     }
+  }
+
+  // Đã chấm (hay đã biết là trùng) phiếu đang trong khung: chờ phiếu mới.
+  done(print) { this.armed = false; this.lastPrint = print || (this.seen && this.seen.print) || null; this.newFrames = 0; }
+
+  // Bấm "Chụp ngay": dùng 4 góc vừa thấy ở khung xem trước (nếu có) để đọc phiếu dù nền rối.
+  async snap() {
+    const recent = this.seen && Date.now() - this.seen.t < 1500 ? this.seen : null;
+    const ok = await this.capture(recent ? recent.corners : null, true);
+    if (ok !== 'error') this.done(recent && recent.print);
+    return ok;
   }
 
   // Tạm dừng tự chụp (để thầy kịp đọc kết quả).
   pause(ms) { this.pauseUntil = Date.now() + ms; this.history = []; }
 
   // Chụp khung hình ở độ phân giải đầy đủ và gửi đi nhận diện.
-  async capture(hint) {
+  async capture(hint, manual = false) {
     this.busy = true;
     try {
       const vw = this.video.videoWidth, vh = this.video.videoHeight;
@@ -117,7 +145,7 @@ export class SheetCamera {
       const data = this.grayOf(this.full, w, h);
       this.onHint('Đang đọc phiếu…');
       const corners = hint ? hint.map(([x, y]) => [x * w, y * h]) : null;
-      return await this.onCapture({ w, h, data, corners, final: !hint || (this.fails || 0) >= 2 });
+      return await this.onCapture({ w, h, data, corners, final: manual || !hint || (this.fails || 0) >= 2 });
     } finally {
       this.busy = false;
     }
@@ -148,3 +176,23 @@ function moved(a, b) {
   return m;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let kept = null, keptTimer = 0;
+const KEEP_MS = 90000;
+function keepStream(st) {
+  dropKept();
+  kept = st;
+  keptTimer = setTimeout(dropKept, KEEP_MS);
+}
+function takeKept() {
+  const st = kept && kept.getVideoTracks().some((t) => t.readyState === 'live') ? kept : null;
+  clearTimeout(keptTimer); kept = null;
+  return st;
+}
+// Tắt hẳn camera đang giữ (rời ứng dụng hay hết thời gian chờ).
+export function dropKept() {
+  clearTimeout(keptTimer);
+  if (kept) kept.getTracks().forEach((t) => t.stop());
+  kept = null;
+}
+export const hasKept = () => !!kept && kept.getVideoTracks().some((t) => t.readyState === 'live');

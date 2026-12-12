@@ -119,7 +119,7 @@ export function applyH(H, x, y) {
 // ---------------------------------------------------------------- tìm dấu góc
 
 // Tìm các vùng đen đặc gần vuông (ứng viên dấu định vị) bằng ngưỡng thích nghi.
-export function findBlobs(img) {
+export function findBlobs(img, k = 0.72) {
   const { w, h, data } = img;
   const I = integral(img);
   const win = Math.max(15, Math.round(Math.max(w, h) / 12));
@@ -129,7 +129,7 @@ export function findBlobs(img) {
     for (let x = 0; x < w; x++) {
       const m = boxMean(I, w, h, x - r, y - r, x + r + 1, y + r + 1);
       const v = data[y * w + x];
-      if (v < m * 0.72 && v < 150) mask[y * w + x] = 1;
+      if (v < m * k && v < 150) mask[y * w + x] = 1;
     }
   }
   const lab = new Int32Array(w * h);
@@ -155,7 +155,12 @@ export function findBlobs(img) {
     if (n < 6 || bw < 3 || bh < 3) continue;
     const ar = bw / bh, fill = n / (bw * bh);
     if (ar < 0.55 || ar > 1.8 || fill < 0.6) continue;
-    blobs.push({ x: sx / n, y: sy / n, w: bw, h: bh, size: Math.sqrt(n), area: n, fill, mean: dark / n });
+    // độ sáng vòng quanh mảng: dấu in trên giấy trắng thì vòng quanh sáng hơn hẳn
+    const e = Math.max(2, Math.round(Math.max(bw, bh) * 0.5));
+    const outer = boxMean(I, w, h, x0 - e, y0 - e, x1 + 1 + e, y1 + 1 + e), inner = boxMean(I, w, h, x0, y0, x1 + 1, y1 + 1);
+    const ao = (Math.min(w, x1 + 1 + e) - Math.max(0, x0 - e)) * (Math.min(h, y1 + 1 + e) - Math.max(0, y0 - e)), ai = bw * bh;
+    const ring = ao > ai ? (outer * ao - inner * ai) / (ao - ai) : 255;
+    blobs.push({ x: sx / n, y: sy / n, w: bw, h: bh, size: Math.sqrt(n), area: n, fill, mean: dark / n, ring });
   }
   return blobs;
 }
@@ -178,11 +183,26 @@ function convex(q) {
 }
 
 // Trả về { corners: [TL, TR, BR, BL] theo toạ độ ảnh vào, score, matched, total } hoặc null.
+// Nền rối (vải hoa, mặt bàn, chồng phiếu bên dưới) có nhiều mảng tối, nên không chỉ lấy vài mảng
+// lớn nhất làm góc: lấy nhiều ô vuông đặc, rồi chọn bộ 4 góc nào khớp được nhiều dấu phụ nhất trên phiếu.
 export function findCorners(img, tpl, maxSide = 900) {
   const { img: small, scale } = downscale(img, maxSide);
+  // Ngưỡng thường, và ngưỡng chặt hơn để tách dấu góc khỏi bóng tối hay nền tối dính sát.
   const blobs = findBlobs(small);
+  for (const b of findBlobs(small, 0.5)) {
+    if (!blobs.some((o) => Math.abs(o.x - b.x) < 2 && Math.abs(o.y - b.y) < 2 && Math.abs(o.size - b.size) < 2)) blobs.push(b);
+  }
   if (blobs.length < 4) return null;
-  const big = blobs.slice().sort((a, b) => b.area - a.area).slice(0, 12);
+  // Ứng viên góc: ô vuông đặc, đủ lớn.
+  const minSize = Math.max(3, Math.max(small.w, small.h) * 0.006);
+  let big = blobs.filter((b) => b.fill >= 0.5 && b.size >= minSize && b.w / b.h > 0.6 && b.w / b.h < 1.65)
+    .sort((a, b) => b.area - a.area);
+  // lấy các mảng to nhất và các mảng nổi rõ nhất trên nền sáng (dấu in trên giấy)
+  const diff = big.slice().sort((a, b) => (b.ring - b.mean) - (a.ring - a.mean));
+  const ratio = big.slice().sort((a, b) => (b.ring - b.mean) / (b.mean + 20) - (a.ring - a.mean) / (a.mean + 20));
+  const pick = new Set([...big.slice(0, 16), ...diff.slice(0, 28), ...ratio.slice(0, 28)]);
+  big.length = 0; big.push(...pick);
+  if (big.length < 4) return null;
   // lưới tra cứu nhanh các ứng viên
   const cell = 16, gw = Math.ceil(small.w / cell) + 1, grid = new Map();
   blobs.forEach((b, i) => {
@@ -200,43 +220,89 @@ export function findCorners(img, tpl, maxSide = 900) {
     return out;
   };
   const unit = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  const minSide = Math.min(small.w, small.h) * 0.25; // phiếu phải chiếm một phần đáng kể khung hình
   let best = null;
   const n = big.length;
-  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) for (let c = b + 1; c < n; c++) for (let d = c + 1; d < n; d++) {
-    const q = orderQuad([big[a], big[b], big[c], big[d]]);
-    if (!convex(q)) continue;
-    const sizes = q.map((p) => p.size);
-    if (Math.max(...sizes) > 2.2 * Math.min(...sizes)) continue;
-    for (let rot = 0; rot < 4; rot++) {
-      const pts = [0, 1, 2, 3].map((i) => q[(i + rot) % 4]);
-      const H = homography(unit, pts.map((p) => [p.x, p.y]));
-      if (!H) continue;
-      // độ dài cạnh phải khớp tỉ lệ khung phiếu
-      const top = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
-      const left = Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y);
-      const ratio = top / left;
-      if (ratio < tpl.aspect * 0.6 || ratio > tpl.aspect * 1.6) continue;
-      const sheetW = (top + Math.hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y)) / 2;
-      let matched = 0;
-      for (const m of tpl.markers) {
-        const [px, py] = applyH(H, m.x, m.y);
-        const ms = m.s * sheetW;
-        const tol = Math.max(3, ms * 0.6);
-        const cand = near(px, py, tol);
-        for (const i of cand) {
-          const bl = blobs[i];
-          if (Math.hypot(bl.x - px, bl.y - py) <= tol && bl.size > ms * 0.35 && bl.size < ms * 2) { matched++; break; }
+  const sim = (p, q) => p.size <= 1.9 * q.size && q.size <= 1.9 * p.size;
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+    if (!sim(big[a], big[b])) continue;
+    for (let c = b + 1; c < n; c++) {
+      if (!sim(big[a], big[c]) || !sim(big[b], big[c])) continue;
+      for (let d = c + 1; d < n; d++) {
+        if (!sim(big[a], big[d]) || !sim(big[b], big[d]) || !sim(big[c], big[d])) continue;
+        const q = orderQuad([big[a], big[b], big[c], big[d]]);
+        if (!convex(q)) continue;
+        const sides = [0, 1, 2, 3].map((i) => Math.hypot(q[(i + 1) % 4].x - q[i].x, q[(i + 1) % 4].y - q[i].y));
+        if (Math.min(...sides) < minSide) continue;
+        // cạnh đối diện không chênh quá nhiều (chụp nghiêng vừa phải)
+        if (Math.max(sides[0], sides[2]) > 1.7 * Math.min(sides[0], sides[2]) || Math.max(sides[1], sides[3]) > 1.7 * Math.min(sides[1], sides[3])) continue;
+        // dấu góc phải to cỡ 2,9% bề ngang phiếu
+        const meanSize = (q[0].size + q[1].size + q[2].size + q[3].size) / 4;
+        const shortS = Math.min((sides[0] + sides[2]) / 2, (sides[1] + sides[3]) / 2);
+        const rel = meanSize / shortS;
+        if (rel < tpl.cornerSize * 0.4 || rel > tpl.cornerSize * 2.2) continue;
+        for (let rot = 0; rot < 4; rot++) {
+          const pts = [0, 1, 2, 3].map((i) => q[(i + rot) % 4]);
+          // độ dài cạnh phải khớp tỉ lệ khung phiếu
+          const top = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          const left = Math.hypot(pts[3].x - pts[0].x, pts[3].y - pts[0].y);
+          const ratio = top / left;
+          if (ratio < tpl.aspect * 0.6 || ratio > tpl.aspect * 1.6) continue;
+          const H = homography(unit, pts.map((p) => [p.x, p.y]));
+          if (!H) continue;
+          const sheetW = (top + Math.hypot(pts[2].x - pts[3].x, pts[2].y - pts[3].y)) / 2;
+          let matched = 0, missed = 0;
+          const allow = tpl.markers.length - (best ? Math.ceil(best.score * tpl.markers.length) : 0);
+          for (const m of tpl.markers) {
+            const [px, py] = applyH(H, m.x, m.y);
+            const ms = m.s * sheetW;
+            const tol = Math.max(3, ms * 0.6);
+            let hit = false;
+            for (const i of near(px, py, tol)) {
+              const bl = blobs[i];
+              if (Math.hypot(bl.x - px, bl.y - py) <= tol && bl.size > ms * 0.35 && bl.size < ms * 2) { hit = true; break; }
+            }
+            if (hit) matched++; else if (++missed > allow) break;
+          }
+          const score = matched / tpl.markers.length;
+          if (!best || score > best.score || (score === best.score && sheetW > best.sheetW)) best = { score, matched, pts, sheetW };
         }
       }
-      const score = matched / tpl.markers.length;
-      if (!best || score > best.score) best = { score, matched, pts };
     }
   }
-  if (!best || best.score < 0.6) return best ? { ...best, corners: null } : null;
+  if (!best || best.score < 0.6) return best ? { score: best.score, matched: best.matched, corners: null } : null;
   return {
     corners: best.pts.map((p) => [p.x * scale, p.y * scale]),
     score: best.score, matched: best.matched, total: tpl.markers.length,
   };
+}
+
+// "Dấu vân" của một phiếu trong khung xem trước: độ đậm tại mọi ô tô và vùng họ tên, chia cho nền giấy.
+// Dùng để biết phiếu đang trong khung là phiếu vừa chấm hay đã thay phiếu mới (rút phiếu khỏi chồng).
+export function sheetPrint(img, corners, tpl) {
+  const H = homography([[0, 0], [1, 0], [1, 1], [0, 1]], corners);
+  if (!H) return null;
+  const I = integral(img);
+  const sheetW = Math.hypot(corners[1][0] - corners[0][0], corners[1][1] - corners[0][1]);
+  const r = Math.max(1, Math.round(tpl.bubbleR * sheetW * 0.8));
+  const pts = [];
+  for (const q of tpl.p1) for (const x of q.x) pts.push([x, q.y]);
+  for (const q of tpl.p2) for (const it of q) for (const x of it.x) pts.push([x, it.y]);
+  for (const q of tpl.p3) for (let c = 0; c < q.x.length; c++) for (const y of q.digitsY) pts.push([q.x[c], y]);
+  for (const x of tpl.sbd.x) for (const y of tpl.sbd.y) pts.push([x, y]);
+  for (const x of tpl.made.x) for (const y of tpl.made.y) pts.push([x, y]);
+  for (let i = 0; i < 24; i++) for (let j = 0; j < 4; j++) pts.push([0.395 + (i + 0.5) * 0.265 / 24, 0.17 + (j + 0.5) * 0.056 / 4]); // họ tên
+  const v = pts.map(([u, w]) => { const [x, y] = applyH(H, u, w); return boxMean(I, img.w, img.h, Math.round(x) - r, Math.round(y) - r, Math.round(x) + r + 1, Math.round(y) + r + 1); });
+  const base = v.slice().sort((a, b) => a - b)[Math.floor(v.length * 0.8)] || 1;
+  return Uint8Array.from(v, (x) => Math.max(0, Math.min(255, Math.round(x / base * 200))));
+}
+
+// Hai dấu vân khác nhau bao nhiêu: tỉ lệ điểm lệch rõ (0 = như nhau, 1 = khác hẳn).
+export function printDiff(a, b) {
+  if (!a || !b || a.length !== b.length) return 1;
+  let n = 0;
+  for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) > 18) n++;
+  return n / a.length;
 }
 
 // ---------------------------------------------------------------- nắn phiếu
@@ -657,6 +723,11 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
       }
     }
     if (bad) reasons.push('Cách tô đáp số không hợp lệ');
+    // Đã có chữ số mà cột ngay sau vẫn có một ô nhỉnh lên: có thể là chữ số cuối tô nhạt (hay bị loá),
+    // cũng có thể là vết tẩy. Không tự thêm, nhưng báo để thầy nhìn.
+    if (s && !bad && !reasons.length && s.length < q.length && faintBump(q[s.length].map((b) => b.fill), cal)) {
+      reasons.push('Cột sau chữ số cuối có vết nhạt, có thể học sinh tô thêm chữ số');
+    }
     // Cả câu đọc ra trống nhưng có cột có một ô nhỉnh hẳn so với cột: có thể học sinh tô rất nhạt
     // hoặc đã tẩy. Báo để thầy nhìn, vì để trống là mất điểm câu đó.
     if (!s && !reasons.length && q.some((col) => faintBump(col.map((b) => b.fill), cal))) {
