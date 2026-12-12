@@ -122,3 +122,9 @@ button.danger.wide { display:block; width:100%; min-height:44px; margin:8px 0 0;
 .legend { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:13px; margin:6px 0; }
 .legend .lg { display:inline-flex; align-items:center; gap:6px; }
 .legend .lg i { display:inline-block; width:14px; height:14px; border-radius:50%; border:3px solid; }
+.sheetnav { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 0 10px; }
+.sheetnav button { flex:0 0 auto; }
+.slide-next { animation: slideNext .22s ease-out; }
+.slide-prev { animation: slidePrev .22s ease-out; }
+@keyframes slideNext { from { transform:translateX(48px); opacity:.35; } to { transform:none; opacity:1; } }
+@keyframes slidePrev { from { transform:translateX(-48px); opacity:.35; } to { transform:none; opacity:1; } }

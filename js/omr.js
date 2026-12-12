@@ -689,6 +689,15 @@ export function nameRegion(w, h) {
   return { x: Math.round(x0), y: Math.round(y0), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
 }
 
+// Ô "Điểm" ở góc trên trái phiếu (dưới chữ "Điểm"), theo toạ độ ảnh đã nắn.
+export function scoreRegion(w, h) {
+  const span = 1 + 2 * MARGIN;
+  const U0 = 0.023, U1 = 0.246, V0 = 0.104, V1 = 0.157;
+  const x0 = (U0 + MARGIN) / span * w, x1 = (U1 + MARGIN) / span * w;
+  const y0 = (V0 + MARGIN) / span * h, y1 = (V1 + MARGIN) / span * h;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 // Vùng (theo toạ độ ảnh đã nắn) bao một câu, để cắt ảnh cho màn hình rà soát.
 export function regionOf(tpl, rect, part, q, item) {
   const pad = tpl.bubbleR * 2.2;

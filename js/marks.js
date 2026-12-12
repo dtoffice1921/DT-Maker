@@ -74,3 +74,24 @@ export function drawMarks(ctx, marks, r) {
   }
   ctx.restore();
 }
+
+// Ghi điểm máy chấm bằng chữ đỏ vào ô "Điểm" trên ảnh phiếu (viền trắng mỏng cho dễ đọc khi đè lên nét bút).
+export function drawScore(ctx, text, box) {
+  if (!text) return;
+  ctx.save();
+  let size = box.h * 0.78;
+  const font = (px) => `700 ${px}px -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
+  ctx.font = font(size);
+  const tw = ctx.measureText ? ctx.measureText(text).width : 0;
+  if (tw > box.w * 0.9) { size *= box.w * 0.9 / tw; ctx.font = font(size); }
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = Math.max(2, size * 0.12);
+  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  ctx.strokeText(text, cx, cy);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillText(text, cx, cy);
+  ctx.restore();
+}

@@ -6,8 +6,8 @@ import { parseQrText, parseKeySheet, checkKeys, keyToString } from './keys.js';
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera } from './camera.js';
-import { nameRegion, bubbleCenters } from './omr.js';
-import { sheetMarks, drawMarks, MARK } from './marks.js';
+import { nameRegion, bubbleCenters, scoreRegion } from './omr.js';
+import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
 import TEMPLATE from './template.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -676,6 +676,31 @@ async function sheetPage(id, app) {
   const PART = { p1: 'Phần 1', p2: 'Phần 2', p3: 'Phần 3' };
   const LT = ['a', 'b', 'c', 'd'];
 
+  // Các phiếu của cả lớp (cùng thứ tự như thẻ Kết quả), để vuốt qua lại giữa các em.
+  const ids = (await sheets.byExam(e.id).catch(() => [])).map((y) => y.id);
+  const idx = ids.indexOf(x.id);
+  const view = { zoom: 1, sx: 0, sy: 0 }; // độ phóng ảnh cả phiếu, giữ nguyên khi sang em khác
+  try { Object.assign(view, JSON.parse(sess.get('dtm-sheet-view') || '{}')); } catch {}
+  sess.del('dtm-sheet-view');
+  const anchor = sess.get('dtm-sheet-anchor'); sess.del('dtm-sheet-anchor');
+  const slide = sess.get('dtm-slide'); sess.del('dtm-slide');
+  const go = (d) => {
+    const j = idx + d;
+    if (idx < 0 || j < 0 || j >= ids.length) { toast(d > 0 ? 'Đây là phiếu cuối' : 'Đây là phiếu đầu', 1500); return; }
+    const cv = $('canvas.sheetimg', app), wrap = $('.sheetwrap', app);
+    if (cv) {
+      const r = cv.getBoundingClientRect();
+      if (r.bottom > 0 && r.top < innerHeight) sess.set('dtm-sheet-anchor', String(wrap.getBoundingClientRect().top));
+      sess.set('dtm-sheet-view', JSON.stringify({ zoom: view.zoom, sx: wrap.scrollLeft, sy: wrap.scrollTop }));
+    }
+    sess.set('dtm-slide', d > 0 ? 'next' : 'prev');
+    location.replace(`#/sheet/${ids[j]}`);
+  };
+  const navRow = () => idx < 0 || ids.length < 2 ? null : h('div', { class: 'sheetnav' },
+    h('button', { onclick: () => go(-1), disabled: idx === 0 }, '‹ Em trước'),
+    h('span', { class: 'muted' }, `${idx + 1}/${ids.length}`),
+    h('button', { onclick: () => go(1), disabled: idx === ids.length - 1 }, 'Em sau ›'));
+
   // Ảnh ô của một câu, chỉ vẽ khi thầy bấm "Xem ảnh".
   const crop = (k) => {
     const r = x.regions[k];
@@ -704,7 +729,26 @@ async function sheetPage(id, app) {
 
   const head = h('div');
   const main = h('div');
-  put(app, h('header', { class: 'bar' }, h('a', { href: `#/exam/${e.id}/ketqua`, class: 'back' }, '‹'), h('h2', {}, 'Phiếu chấm')), head, main);
+  put(app, h('header', { class: 'bar' }, h('a', { href: `#/exam/${e.id}/ketqua`, class: 'back' }, '‹'), h('h2', {}, 'Phiếu chấm')), navRow(), head, main);
+  if (slide) app.classList.add(slide === 'next' ? 'slide-next' : 'slide-prev');
+
+  // Vuốt ngang để sang em trước, em sau. Khi ảnh cả phiếu đang phóng to thì vuốt trên ảnh là kéo ảnh.
+  let t0 = null;
+  app.addEventListener('touchstart', (ev) => {
+    const el = ev.target;
+    if (ev.touches.length > 1 || el.closest('input,select,textarea') || (view.zoom > 1 && el.closest('.sheetwrap'))) { t0 = null; return; }
+    t0 = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, t: Date.now() };
+  }, { passive: true });
+  app.addEventListener('touchmove', (ev) => { if (ev.touches.length > 1) t0 = null; }, { passive: true });
+  app.addEventListener('touchend', (ev) => {
+    if (!t0) return;
+    const tt = ev.changedTouches[0], dx = tt.clientX - t0.x, dy = tt.clientY - t0.y, dt = Date.now() - t0.t;
+    t0 = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.8 * Math.abs(dy) && dt < 800) go(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  const onKey = (ev) => { if (ev.target.closest && ev.target.closest('input,select,textarea')) return; if (ev.key === 'ArrowRight') go(1); else if (ev.key === 'ArrowLeft') go(-1); };
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('hashchange', () => { document.removeEventListener('keydown', onKey); if (bmp && bmp.close) bmp.close(); }, { once: true });
 
   function render() {
     head.innerHTML = ''; main.innerHTML = '';
@@ -791,24 +835,26 @@ async function sheetPage(id, app) {
     cv.width = bmp.width; cv.height = bmp.height;
     const key = e.keys[x.made];
     const pos = bubbleCenters(TEMPLATE, bmp.width, bmp.height, n);
-    let showMarks = true, zoom = 1;
+    let showMarks = true;
     const paint = () => {
       const ctx = cv.getContext('2d');
       ctx.drawImage(bmp, 0, 0);
-      if (showMarks) drawMarks(ctx, sheetMarks(x, key, s, pos), pos.r);
+      if (showMarks && key) drawMarks(ctx, sheetMarks(x, key, s, pos), pos.r);
+      if (showMarks && x.score) drawScore(ctx, fmt(x.score.total), scoreRegion(bmp.width, bmp.height));
     };
     paint();
     const wrap = h('div', { class: 'sheetwrap' }, cv);
-    const setZoom = (z) => { zoom = z; cv.style.width = `${z * 100}%`; zoomBtn.textContent = z > 1 ? 'Thu nhỏ' : 'Phóng to'; };
+    const setZoom = (z) => { view.zoom = z; cv.style.width = `${z * 100}%`; zoomBtn.textContent = z > 1 ? 'Thu nhỏ' : 'Phóng to'; };
     const toggleBtn = h('button', { onclick: () => { showMarks = !showMarks; paint(); toggleBtn.textContent = showMarks ? 'Ẩn khoanh' : 'Hiện khoanh'; } }, 'Ẩn khoanh');
-    const zoomBtn = h('button', { onclick: () => setZoom(zoom > 1 ? 1 : 2.5) }, 'Phóng to');
-    cv.addEventListener('dblclick', () => setZoom(zoom > 1 ? 1 : 2.5));
+    const zoomBtn = h('button', { onclick: () => setZoom(view.zoom > 1 ? 1 : 2.5) }, 'Phóng to');
+    cv.addEventListener('dblclick', () => setZoom(view.zoom > 1 ? 1 : 2.5));
+    if (view.zoom > 1) { setZoom(view.zoom); requestAnimationFrame(() => { wrap.scrollLeft = view.sx; wrap.scrollTop = view.sy; }); }
     const dot = (c, t, dashed) => h('span', { class: 'lg' }, h('i', { style: `border-color:${c};${dashed ? 'border-style:dashed;' : ''}` }), t);
     return h('details', { open: true }, h('summary', {}, 'Ảnh cả phiếu'),
-      key ? h('div', { class: 'legend' }, dot(MARK.ok, 'Tô đúng'), dot(MARK.bad, 'Tô sai'), dot(MARK.blank, 'Đáp án câu (chữ số) bỏ trống hoặc tô sai'), dot(MARK.blank, 'Đáp án đúng của câu sai (Phần I, II)', true))
+      key ? h('div', { class: 'legend' }, x.score ? h('span', { class: 'lg' }, h('b', { style: 'color:#dc2626' }, fmt(x.score.total)), 'điểm máy chấm, ghi ở ô Điểm') : null, dot(MARK.ok, 'Tô đúng'), dot(MARK.bad, 'Tô sai'), dot(MARK.blank, 'Đáp án câu (chữ số) bỏ trống hoặc tô sai'), dot(MARK.blank, 'Đáp án đúng của câu sai (Phần I, II)', true))
         : h('div', { class: 'muted' }, `Chưa có đáp án mã đề ${x.made} nên chưa khoanh được.`),
-      h('div', { class: 'row left' }, key ? toggleBtn : null, zoomBtn),
-      wrap);
+      h('div', { class: 'row left' }, key || x.score ? toggleBtn : null, zoomBtn),
+      wrap, navRow());
   }
 
   // Một câu gọn trên một khối: tên câu, lời báo, các nút chọn, ảnh khi cần.
@@ -845,4 +891,10 @@ async function sheetPage(id, app) {
   }
 
   render();
+  // Sang em khác thì giữ ảnh cả phiếu ở đúng chỗ trên màn hình như em trước.
+  if (anchor != null) requestAnimationFrame(() => {
+    const wrap = $('.sheetwrap', app);
+    if (wrap) window.scrollBy(0, wrap.getBoundingClientRect().top - Number(anchor));
+  });
+  else if (slide) window.scrollTo(0, 0);
 }
