@@ -6,7 +6,9 @@ import { parseQrText, parseKeySheet, checkKeys, keyToString } from './keys.js';
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera } from './camera.js';
-import { nameRegion } from './omr.js';
+import { nameRegion, bubbleCenters } from './omr.js';
+import { sheetMarks, drawMarks, MARK } from './marks.js';
+import TEMPLATE from './template.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const root = $('#app');
@@ -775,12 +777,38 @@ async function sheetPage(id, app) {
 
     put(main, h('details', {}, h('summary', {}, 'Xem và sửa mọi câu'),
       ...['p1', 'p2', 'p3'].flatMap((p) => Array.from({ length: n[p] }, (_, q) => editor(p, q, null, false)))));
-    if (bmp) put(main, h('details', {}, h('summary', {}, 'Ảnh cả phiếu'), h('img', { src: URL.createObjectURL(x.img), class: 'full' })));
+    if (bmp) put(main, fullSheet());
     put(main, h('button', { class: 'danger', onclick: async () => {
       if (!confirm('Xoá phiếu này?')) return;
       await sheets.del(x.id); e.count = Math.max(0, (e.count || 1) - 1); await exams.put(e);
       location.hash = `#/exam/${e.id}/ketqua`;
     } }, 'Xoá phiếu'));
+  }
+
+  // Ảnh cả phiếu có khoanh màu: xanh tô đúng, đỏ tô sai, vàng đáp án câu bỏ trống, vàng nét đứt đáp án câu làm sai.
+  function fullSheet() {
+    const cv = h('canvas', { class: 'sheetimg' });
+    cv.width = bmp.width; cv.height = bmp.height;
+    const key = e.keys[x.made];
+    const pos = bubbleCenters(TEMPLATE, bmp.width, bmp.height, n);
+    let showMarks = true, zoom = 1;
+    const paint = () => {
+      const ctx = cv.getContext('2d');
+      ctx.drawImage(bmp, 0, 0);
+      if (showMarks) drawMarks(ctx, sheetMarks(x, key, s, pos), pos.r);
+    };
+    paint();
+    const wrap = h('div', { class: 'sheetwrap' }, cv);
+    const setZoom = (z) => { zoom = z; cv.style.width = `${z * 100}%`; zoomBtn.textContent = z > 1 ? 'Thu nhỏ' : 'Phóng to'; };
+    const toggleBtn = h('button', { onclick: () => { showMarks = !showMarks; paint(); toggleBtn.textContent = showMarks ? 'Ẩn khoanh' : 'Hiện khoanh'; } }, 'Ẩn khoanh');
+    const zoomBtn = h('button', { onclick: () => setZoom(zoom > 1 ? 1 : 2.5) }, 'Phóng to');
+    cv.addEventListener('dblclick', () => setZoom(zoom > 1 ? 1 : 2.5));
+    const dot = (c, t, dashed) => h('span', { class: 'lg' }, h('i', { style: `border-color:${c};${dashed ? 'border-style:dashed;' : ''}` }), t);
+    return h('details', { open: true }, h('summary', {}, 'Ảnh cả phiếu'),
+      key ? h('div', { class: 'legend' }, dot(MARK.ok, 'Tô đúng'), dot(MARK.bad, 'Tô sai'), dot(MARK.blank, 'Đáp án câu bỏ trống'), dot(MARK.blank, 'Đáp án đúng của câu sai', true))
+        : h('div', { class: 'muted' }, `Chưa có đáp án mã đề ${x.made} nên chưa khoanh được.`),
+      h('div', { class: 'row left' }, key ? toggleBtn : null, zoomBtn),
+      wrap);
   }
 
   // Một câu gọn trên một khối: tên câu, lời báo, các nút chọn, ảnh khi cần.

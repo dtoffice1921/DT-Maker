@@ -117,3 +117,8 @@ button.danger.wide { display:block; width:100%; min-height:44px; margin:8px 0 0;
 .small { font-size:12px; }
 .result .nameimg.wide { grid-column:1/-1; }
 .nameimg.lost { display:flex; align-items:center; justify-content:center; min-height:48px; padding:6px; background:transparent; border:1px dashed var(--border, #555); color:var(--warn, #f5a623); font-size:12px; text-align:center; }
+.sheetwrap { overflow:auto; -webkit-overflow-scrolling:touch; max-height:85vh; border-radius:8px; background:#fff; margin-top:8px; touch-action:pan-x pan-y pinch-zoom; }
+.sheetimg { display:block; width:100%; height:auto; }
+.legend { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:13px; margin:6px 0; }
+.legend .lg { display:inline-flex; align-items:center; gap:6px; }
+.legend .lg i { display:inline-block; width:14px; height:14px; border-radius:50%; border:3px solid; }

@@ -716,3 +716,19 @@ export function processImage(img, tpl, counts) {
   const res = readSheet(img, found.corners, tpl, counts);
   return { ok: true, corners: found.corners, cornerScore: found.score, ...res };
 }
+
+// Tâm các ô trên ảnh phiếu đã nắn rộng w, cao h (theo khuôn phiếu), để vẽ khoanh lên ảnh đã lưu.
+export function bubbleCenters(tpl, w, h, n = { p1: 40, p2: 8, p3: 6 }) {
+  const span = 1 + 2 * MARGIN;
+  const P = (u, v) => [(u + MARGIN) / span * w, (v + MARGIN) / span * h];
+  return {
+    r: tpl.bubbleR * w / span,
+    p1: tpl.p1.slice(0, n.p1).map((q) => q.x.map((x) => P(x, q.y))),
+    p2: tpl.p2.slice(0, n.p2).map((q) => q.map((it) => it.x.map((x) => P(x, it.y)))),
+    p3: tpl.p3.slice(0, n.p3).map((q) => ({
+      minus: P(q.minus.x, q.minus.y),
+      comma: q.comma.x.map((x) => P(x, q.comma.y)),
+      digits: q.x.map((x) => q.digitsY.map((y) => P(x, y))),
+    })),
+  };
+}
