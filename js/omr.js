@@ -651,6 +651,7 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
     let s = '';
     let gapSeen = false, bad = false;
     const reasons = [];
+    const used = []; // cột đã cho ra ký tự, theo thứ tự
     // Cột có một ô nổi riêng (các ô khác trong cột đều trắng như nhau) mà câu đã có chữ số khác đọc chắc:
     // đó là chữ số học sinh tô nhạt hoặc bị loá, không phải vết tẩy, vì vết tẩy hiếm khi đứng một mình
     // mà không kèm ô nào khác nhỉnh lên.
@@ -678,6 +679,7 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
       }
       if (ch && gapSeen) bad = true;
       if (!ch && s) gapSeen = true;
+      if (ch) used.push(c);
       s += ch;
     });
     // Bút chì bị loá đèn làm cả câu nhạt: nếu các cột đầu mỗi cột chỉ có một ô nhỉnh lên, nối liền nhau
@@ -720,6 +722,17 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
         s = str;
         reasons.length = 0;
         reasons.push('Có vết tô rất nhạt hoặc bị loá, máy lấy ô đậm nhất mỗi cột');
+      }
+    }
+    // Chữ số cuối mờ hẳn so với các chữ số trước của chính câu đó: có thể học sinh tô nhầm rồi tẩy (vết tẩy
+    // còn mờ mờ), cũng có thể là bút chì bị loá đèn. Hai trường hợp nhìn gần như nhau nên máy vẫn giữ
+    // chữ số đọc được nhưng báo để thầy xem lại. Khi cả câu bị loá thì các chữ số nhạt như nhau, không báo.
+    if (!bad && !reasons.length && used.length >= 2 && used.length === s.length) {
+      const str = (c) => { const f = q[c].map((b) => b.fill).sort((x, y) => x - y); return f[f.length - 1] - f[f.length >> 1]; };
+      const prev = used.slice(0, -1).map(str).sort((x, y) => x - y);
+      const ref = prev[prev.length >> 1];
+      if (ref >= 0.15 && str(used[used.length - 1]) < 0.3 * ref) {
+        reasons.push('Chữ số cuối mờ hơn hẳn các chữ số trước, có thể là vết tẩy');
       }
     }
     if (bad) reasons.push('Cách tô đáp số không hợp lệ');
