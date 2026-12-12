@@ -422,6 +422,22 @@ function decide(fills, cal) {
   return { value: -2, flag: true, reason: 'Tô nhiều ô' };
 }
 
+// Cột số (SBD, mã đề, Phần III) có 10 ô trở lên: khi ngưỡng chung của phiếu chưa chắc, so từng ô với
+// mức chung của chính cột đó (trung vị). Ảnh chụp thật hay tối dần về một phía và vết chì nhạt, loá,
+// nên một ô tô rõ có thể chưa vượt ngưỡng chung nhưng vẫn nổi hẳn so với các ô trống cùng cột.
+function decideColumn(fills, cal) {
+  const d = decide(fills, cal);
+  if (!d.flag || d.value === -2 && fills.filter((f) => f >= cal.hi).length > 1) return d;
+  const sorted = fills.slice().sort((a, b) => a - b);
+  const m = sorted[sorted.length >> 1];
+  const idx = fills.map((f, i) => i).sort((a, b) => fills[b] - fills[a]);
+  const r1 = fills[idx[0]] - m, r2 = fills[idx[1]] - m;
+  const { relHi, relLo } = cal;
+  if (r1 >= relHi && r1 - r2 >= relHi * 0.6 && r2 < relLo) return { value: idx[0], flag: false };
+  if (r1 < relLo) return { value: -1, flag: false };
+  return d;
+}
+
 // counts: { p1, p2, p3 } số câu từng phần cần đọc (0 = bỏ qua phần đó).
 export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) {
   const rect = rectify(img, corners, tpl, 1200);
@@ -468,12 +484,14 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
   const gap = Math.max(0.15, fillLvl - emptyLvl);
   const cal = { T, lo: T - gap * 0.22, hi: T + gap * 0.12, gap, fillLvl, emptyLvl };
   cal.lo = Math.max(cal.lo, emptyLvl + 0.06);
+  cal.relHi = Math.min(0.15, Math.max(0.06, gap * 0.25));
+  cal.relLo = Math.min(0.09, Math.max(0.04, gap * 0.15));
 
   const flags = [];
   const readDigits = (cols, part) => {
     let s = '';
     cols.forEach((col, ci) => {
-      const d = decide(col.map((b) => b.fill), cal);
+      const d = decideColumn(col.map((b) => b.fill), cal);
       if (d.flag) flags.push({ part, col: ci, reason: d.reason });
       s += d.value >= 0 ? String(d.value) : (d.value === -2 ? '*' : '-');
     });
@@ -497,7 +515,7 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
     let gapSeen = false, bad = false;
     const reasons = [];
     q.forEach((col, c) => {
-      const d = decide(col.map((b) => b.fill), cal);
+      const d = decideColumn(col.map((b) => b.fill), cal);
       if (d.flag) reasons.push(d.reason);
       let ch = '';
       if (d.value === -2) { ch = '*'; bad = true; } else if (d.value >= 0) {
