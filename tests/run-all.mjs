@@ -2,3 +2,4 @@
 //   python3 tools/synth.py <phieu-trang.pdf> <thu-muc>  rồi  node tests/synth.test.mjs <thu-muc>
 await import('./keys.test.mjs');
 await import('./scoring.test.mjs');
+await import('./version.test.mjs');

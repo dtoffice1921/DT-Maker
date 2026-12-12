@@ -1,0 +1,16 @@
+// Đặt số phiên bản mới cho cả trang, version.json và sw.js (để máy đã cài tự lên bản mới).
+// Chạy: node tools/bump-version.mjs            -> lấy ngày hôm nay và số thứ tự kế tiếp
+//       node tools/bump-version.mjs 2027-01-05-1
+import fs from 'node:fs';
+const cur = /VERSION = '([^']+)'/.exec(fs.readFileSync('js/version.js', 'utf8'))[1];
+let next = process.argv[2];
+if (!next) {
+  const d = new Date().toISOString().slice(0, 10);
+  const m = new RegExp(`^${d}-(\\d+)$`).exec(cur);
+  next = `${d}-${m ? +m[1] + 1 : 1}`;
+}
+const sub = (f, re, to) => fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(re, to));
+sub('js/version.js', /VERSION = '[^']+'/, `VERSION = '${next}'`);
+sub('sw.js', /const VERSION = '[^']+'/, `const VERSION = '${next}'`);
+fs.writeFileSync('version.json', JSON.stringify({ version: next }) + '\n');
+console.log(cur, '->', next);

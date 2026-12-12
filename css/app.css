@@ -106,3 +106,6 @@ button.link { color:var(--pri2); background:none; }
 .actions.two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 .actions.two button { width:100%; min-height:48px; }
 button.danger.wide { display:block; width:100%; min-height:44px; margin:8px 0 0; }
+
+/* Dòng phiên bản ở cuối thẻ Cấu hình */
+.version { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:18px; padding-top:10px; border-top:1px solid var(--line); color:var(--muted); font-size:14px; }

@@ -1,4 +1,5 @@
 // Giao diện DT Maker.
+import { VERSION } from './version.js';
 import { exams, sheets, uid, persist } from './store.js';
 import { defaultSettings, validateSettings, maxScore, counts, score, fmt, LIMITS } from './scoring.js';
 import { parseQrText, parseKeySheet, checkKeys, keyToString } from './keys.js';
@@ -51,23 +52,70 @@ function stopCamera() { if (camera) { camera.stop(); camera = null; } }
 
 window.addEventListener('hashchange', route);
 window.addEventListener('load', () => { persist(); route(); });
-// Ứng dụng cài trên điện thoại: lưu sẵn để chạy khi mất mạng, báo khi có bản mới.
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  const hadController = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js').then((reg) => {
-    const check = () => reg.update().catch(() => {});
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
-    setInterval(check, 30 * 60 * 1000);
-  }).catch(() => {});
-  // Bản mới đã cài xong: báo để thầy tải lại khi tiện (không tự tải lại giữa lúc đang chấm).
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) showUpdate(); });
+// Ứng dụng cài trên điện thoại: lưu sẵn để chạy khi mất mạng, và tự lên bản mới.
+//
+// Trên iPhone, ứng dụng ở màn hình chính thường chỉ được đưa từ nền lên chứ không mở lại,
+// nên mã cũ cứ chạy mãi. Vì vậy mỗi lần mở hay quay lại ứng dụng, trang hỏi máy chủ số
+// phiên bản mới nhất (version.json, không qua bộ nhớ đệm). Nếu khác bản đang chạy:
+//  - đang không chấm dở (camera tắt, không ở trang xem phiếu): tự tải lại ngay;
+//  - đang chấm dở: hiện thanh "Có bản mới", tự tải lại khi thầy rời màn hình chấm.
+let pendingUpdate = false, lastCheck = 0;
+const sess = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
+  set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} }, del: (k) => { try { sessionStorage.removeItem(k); } catch {} } };
+const busy = () => !!camera || location.hash.startsWith('#/sheet/');
+
+async function latestVersion() {
+  const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
+  if (!r.ok) throw new Error('version.json ' + r.status);
+  return String((await r.json()).version || '');
 }
+
+function reloadForUpdate(target) {
+  // Chống tải lại liên tục khi máy chủ chưa kịp đưa đủ tệp mới: mỗi bản chỉ tự tải lại một lần.
+  if (sess.get('dtm-reload-for') === target) return false;
+  sess.set('dtm-reload-for', target);
+  location.reload();
+  return true;
+}
+
+async function checkUpdate(manual = false) {
+  if (!manual && Date.now() - lastCheck < 20000) return;
+  lastCheck = Date.now();
+  if (!navigator.onLine) { if (manual) toast('Đang không có mạng, chưa kiểm tra được.'); return; }
+  let v;
+  try { v = await latestVersion(); } catch { if (manual) toast('Không kiểm tra được, thầy thử lại sau.'); return; }
+  if (!v || v === VERSION) { if (manual) toast(`Đang dùng bản mới nhất (${VERSION}).`); return; }
+  try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch {}
+  if (manual) { sess.del('dtm-reload-for'); reloadForUpdate(v); return; }
+  if (busy()) { pendingUpdate = v; showUpdate(); return; }
+  if (!reloadForUpdate(v)) showUpdate();
+}
+
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => checkUpdate());
+}
+if (location.protocol === 'https:') {
+  window.addEventListener('load', () => setTimeout(() => checkUpdate(), 1500));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+  window.addEventListener('pageshow', (ev) => { if (ev.persisted) checkUpdate(); });
+  window.addEventListener('focus', () => checkUpdate());
+  window.addEventListener('online', () => checkUpdate());
+  setInterval(() => checkUpdate(), 30 * 60 * 1000);
+}
+// Vừa lên bản mới thì báo một dòng.
+window.addEventListener('load', () => {
+  if (sess.get('dtm-reload-for') === VERSION) {
+    sess.del('dtm-reload-for');
+    setTimeout(() => toast(`Đã cập nhật DT Maker lên bản ${VERSION}.`, 3500), 300);
+  }
+});
 
 function showUpdate() {
   if (document.querySelector('.update')) return;
   document.body.append(h('div', { class: 'update' },
     h('span', {}, 'Có bản mới của DT Maker.'),
-    h('button', { onclick: () => location.reload() }, 'Tải lại'),
+    h('button', { onclick: () => { sess.del('dtm-reload-for'); location.reload(); } }, 'Cập nhật'),
     h('button', { class: 'x', onclick: (ev) => ev.target.parentElement.remove() }, 'Để sau')));
 }
 
@@ -84,6 +132,7 @@ window.addEventListener('load', netBadge);
 // Mỗi lần chuyển trang vẽ vào một khung mới, để hai lần chuyển nhanh liên tiếp không vẽ chồng lên nhau.
 async function route() {
   stopCamera();
+  if (pendingUpdate && !busy() && reloadForUpdate(pendingUpdate)) return;
   const [, page, id, tab] = (location.hash.slice(1) || '/').split('/');
   const view = document.createElement('div');
   root.replaceChildren(view);
@@ -179,6 +228,9 @@ function settingsTab(e, body) {
         if (!confirm(`Xoá bài "${e.name}" và mọi bài đã chấm của nó? Không lấy lại được.`)) return;
         await exams.del(e.id); location.hash = '#/';
       } }, 'Xoá bài kiểm tra'),
+    h('div', { class: 'version' },
+      h('span', {}, `Phiên bản DT Maker: ${VERSION}`),
+      h('button', { class: 'link', onclick: () => checkUpdate(true) }, 'Kiểm tra cập nhật')),
   );
   upd();
 }

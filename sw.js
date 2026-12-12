@@ -1,10 +1,10 @@
 // Lưu sẵn mọi tệp của trang để chấm được khi không có mạng.
 // Có mạng: lấy bản mới nhất từ máy chủ (chờ tối đa 4 giây), rồi cất lại vào bộ nhớ.
 // Mất mạng hoặc mạng quá chậm: dùng bản đã cất.
-const VERSION = '2026-12-12-4';
+const VERSION = '2026-12-12-5';
 const CACHE = 'dt-maker-' + VERSION;
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'vendor/jsQR.js',
-  'js/app.js', 'js/camera.js', 'js/keys.js', 'js/omr.js', 'js/qr.js', 'js/scoring.js', 'js/store.js', 'js/template.js', 'js/worker.js', 'js/xlsx.js',
+  'js/app.js', 'js/version.js', 'js/camera.js', 'js/keys.js', 'js/omr.js', 'js/qr.js', 'js/scoring.js', 'js/store.js', 'js/template.js', 'js/worker.js', 'js/xlsx.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/icon-maskable-192.png', 'icons/icon-maskable-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -23,6 +23,8 @@ self.addEventListener('fetch', (e) => {
   const req = e.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== location.origin) return;
+  // Số phiên bản luôn hỏi thẳng máy chủ, không lưu, để trang biết có bản mới.
+  if (url.pathname.endsWith('/version.json')) return;
   const nav = req.mode === 'navigate';
   // Trang chính luôn tra theo './' để mở được dù đường dẫn có thêm ?... hay #...
   const key = nav ? new URL('./', self.registration.scope).href : url.origin + url.pathname;
