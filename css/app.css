@@ -101,3 +101,8 @@ button.link { color:var(--pri2); background:none; }
 .banner.dup { background:rgba(109,40,217,.95); }
 .update { background:#2e1065; }
 .toast { background:#2e1065; }
+
+/* Hàng nút ở Cấu hình: Lưu và Về mặc định chia đôi, Xoá nằm riêng một hàng bên dưới */
+.actions.two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.actions.two button { width:100%; min-height:48px; }
+button.danger.wide { display:block; width:100%; min-height:44px; margin:8px 0 0; }

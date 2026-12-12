@@ -6,7 +6,7 @@ Mọi thứ chạy trên máy: ảnh phiếu, bài làm và điểm chỉ lưu t
 
 ## Làm được gì
 
-- **Cài đặt từng bài:** số câu và điểm của từng phần, bật hoặc tắt từng phần.
+- **Cấu hình từng bài:** số câu và điểm của từng phần, bật hoặc tắt từng phần.
   - Mặc định: Phần 1 có 18 câu, tổng 4,5 điểm. Phần 2 có 4 câu, đúng 1/2/3/4 ý được 0,25/0,5/0,75/1 điểm. Phần 3 có 6 câu, tổng 1,5 điểm.
   - Tối đa trên phiếu: 40 câu Phần 1, 8 câu Phần 2, 6 câu Phần 3.
 - **Đáp án:** nhập tệp Excel của TNMaker, quét mã QR bằng camera hoặc chọn ảnh QR. Quét nhiều QR thì các mã đề được gộp lại.
@@ -28,7 +28,7 @@ Lõi nhận diện viết bằng JavaScript thuần, nằm trong `js/omr.js`:
 3. Với mỗi ô tròn, tìm chỗ đậm nhất quanh tâm ô (bắt được vết tô lệch) và so với độ sáng nền giấy ngay cạnh ô (bắt được vết tô nhạt khi ánh sáng không đều).
 4. Tính ngưỡng riêng cho từng phiếu. Chỗ nào nằm giữa "chắc chắn tô" và "chắc chắn trống" thì đánh dấu cần xem lại.
 
-Máy luôn đọc đủ mọi câu trên phiếu, nên đổi số câu trong Cài đặt thì điểm được tính lại mà không phải chụp lại.
+Máy luôn đọc đủ mọi câu trên phiếu, nên đổi số câu trong Cấu hình thì điểm được tính lại mà không phải chụp lại.
 
 Vị trí các ô trong `js/template.js` được đo từ phiếu trắng bằng `tools/make_template.py`.
 

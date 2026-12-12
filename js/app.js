@@ -116,7 +116,7 @@ async function newExam() {
 async function examPage(id, tab, app) {
   const e = await exams.get(id);
   if (!e) { location.hash = '#/'; return; }
-  const tabs = [['cham', 'Chấm'], ['ketqua', 'Kết quả'], ['dapan', 'Đáp án'], ['caidat', 'Cài đặt']];
+  const tabs = [['caidat', 'Cấu hình'], ['dapan', 'Đáp án'], ['cham', 'Chấm'], ['ketqua', 'Kết quả']];
   put(app, 
     h('header', { class: 'bar' }, h('a', { href: '#/', class: 'back' }, '‹'), h('h2', {}, e.name)),
     h('nav', { class: 'tabs' }, tabs.map(([k, t]) => h('a', { href: `#/exam/${id}/${k}`, class: k === tab ? 'on' : '' }, t))),
@@ -129,7 +129,7 @@ async function examPage(id, tab, app) {
   return gradeTab(e, body);
 }
 
-// ---------- Cài đặt
+// ---------- Cấu hình
 
 function settingsTab(e, body) {
   const s = structuredClone(e.settings);
@@ -166,19 +166,19 @@ function settingsTab(e, body) {
       h('label', { class: 'row' }, 'So đáp số theo giá trị số (2,5 = 2,50)', h('input', { type: 'checkbox', class: 'switch', checked: s.p3Compare === 'number', onchange: (ev) => { s.p3Compare = ev.target.checked ? 'number' : 'text'; } }))),
     h('p', {}, 'Điểm tối đa: ', maxEl),
     errEl,
-    h('div', { class: 'actions' },
+    h('div', { class: 'actions two' },
       h('button', { class: 'primary', onclick: async () => {
-        if (validateSettings(s).length) return toast('Cài đặt chưa hợp lệ');
+        if (validateSettings(s).length) return toast('Cấu hình chưa hợp lệ');
         e.settings = s;
         await exams.put(e);
         await rescoreAll(e);
-        toast('Đã lưu cài đặt');
+        toast('Đã lưu cấu hình');
       } }, 'Lưu'),
-      h('button', { onclick: () => { Object.assign(s, defaultSettings()); body.innerHTML = ''; e.settings = s; settingsTab(e, body); } }, 'Về mặc định'),
-      h('button', { class: 'danger', onclick: async () => {
+      h('button', { onclick: () => { Object.assign(s, defaultSettings()); body.innerHTML = ''; e.settings = s; settingsTab(e, body); } }, 'Về mặc định')),
+    h('button', { class: 'danger wide', onclick: async () => {
         if (!confirm(`Xoá bài "${e.name}" và mọi bài đã chấm của nó? Không lấy lại được.`)) return;
         await exams.del(e.id); location.hash = '#/';
-      } }, 'Xoá bài kiểm tra')),
+      } }, 'Xoá bài kiểm tra'),
   );
   upd();
 }
@@ -224,7 +224,7 @@ function keysTab(e, body) {
       fileIn, imgIn),
     h('div', { id: 'qrbox' }),
     h('h3', {}, `${codes.length} mã đề`),
-    warns.length ? h('div', { class: 'warn' }, h('b', {}, 'Đáp án thiếu câu so với cài đặt:'), h('ul', {}, warns.slice(0, 8).map((w) => h('li', {}, w)))) : null,
+    warns.length ? h('div', { class: 'warn' }, h('b', {}, 'Đáp án thiếu câu so với cấu hình:'), h('ul', {}, warns.slice(0, 8).map((w) => h('li', {}, w)))) : null,
     codes.length ? h('table', { class: 'keys' }, h('tbody', {}, codes.map((c) => h('tr', {}, h('td', {}, h('b', {}, c)), h('td', { class: 'mono' }, keyToString(e.keys[c])))))) : h('p', { class: 'muted' }, 'Chưa có đáp án.'),
     codes.length ? h('button', { class: 'danger', onclick: async () => {
       if (!confirm('Xoá toàn bộ đáp án của bài này?')) return;
@@ -445,7 +445,7 @@ function applyScore(x, e) {
   x.nOpen = open.length;
 }
 
-// Chỉ tính các chỗ cần xem thuộc những câu đang dùng trong Cài đặt.
+// Chỉ tính các chỗ cần xem thuộc những câu đang dùng trong Cấu hình.
 function activeFlags(x, s) {
   const n = counts(s);
   return x.flags.filter((f) => f.q == null || (n[f.part] != null && f.q < n[f.part]));
