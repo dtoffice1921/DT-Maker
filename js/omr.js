@@ -625,6 +625,37 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
         if (!/^-?,|,.*,|^,/.test(str)) { s = str; reasons.length = 0; }
       }
     }
+    // Vẫn trống mà có vết: không để trống. Mỗi cột lấy ô nổi nhất so với nền hàng và nền cột, ghép
+    // từ cột đầu sang phải các cột có vết (cột đầu và cột thứ hai được nhạt hơn một chút, các cột sau
+    // phải rõ), rồi đánh dấu để thầy xem lại. Hàng cuối hay tối do mép phiếu nên cần nổi rõ hơn.
+    if (!s && !bad) {
+      const tops = q.map((col, c) => {
+        const r0 = col.map((b, k) => b.fill - rowBase[rowKey(c, k)]);
+        const m = median(r0), r = r0.map((v) => v - m);
+        const idx = r.map((v, k) => k).sort((a, b) => r[b] - r[a]);
+        const kd = idx.find((k) => !(k === 0 && c <= 2)); // chỉ chữ số, bỏ ô dấu trừ / dấu phẩy
+        return { k: idx[0], kd, r1: r[idx[0]], r2: r[idx[1]], last: idx[0] === col.length - 1 };
+      });
+      const strong = (t) => t && t.r1 >= (t.last ? 0.05 : 0.035) && t.r1 >= 1.8 * Math.max(t.r2, 0.012);
+      const weak = (t) => t && (strong(t) || (!t.last && t.r1 >= 0.015 && t.r1 >= 1.3 * Math.max(t.r2, 0.01)));
+      let n = 0;
+      while (n < tops.length) {
+        const t = tops[n];
+        if (n < 2 ? weak(t) : strong(t)) { n++; continue; }
+        // Cột thứ hai nhạt quá mà hai cột bên cạnh đều rõ: vẫn lấy ô đậm nhất của nó.
+        if (n === 1 && strong(tops[0]) && strong(tops[2])) { n = 3; continue; }
+        break;
+      }
+      const run = tops.slice(0, n);
+      const ok = (n >= 2 && run.some(strong)) || (n === 1 && strong(run[0]) && (reasons.length || q.some((col) => faintBump(col.map((b) => b.fill), cal))));
+      if (ok) {
+        let str = run.map((t, c) => digitOf(c, t.k)).join('');
+        if (/^-?,|,.*,|,$|^-$/.test(str) || /.-/.test(str)) str = run.map((t, c) => digitOf(c, t.kd)).join('');
+        s = str;
+        reasons.length = 0;
+        reasons.push('Có vết tô rất nhạt hoặc bị loá, máy lấy ô đậm nhất mỗi cột');
+      }
+    }
     if (bad) reasons.push('Cách tô đáp số không hợp lệ');
     // Cả câu đọc ra trống nhưng có cột có một ô nhỉnh hẳn so với cột: có thể học sinh tô rất nhạt
     // hoặc đã tẩy. Báo để thầy nhìn, vì để trống là mất điểm câu đó.

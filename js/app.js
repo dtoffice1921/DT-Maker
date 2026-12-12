@@ -532,9 +532,20 @@ async function resultsTab(e, body) {
     h('div', { class: 'row' }, h('span', {}, `${list.length} bài`, nReview ? h('b', { class: 'warnText' }, ` · ${nReview} bài cần xem lại`) : ''),
       h('button', { class: 'primary', onclick: () => exportXlsx(e, list), disabled: !list.length }, 'Xuất Excel')),
     list.length ? h('div', { class: 'row' },
-      h('span', { class: 'muted' }, 'Đọc lại ảnh các phiếu đã chấm bằng cách nhận diện mới nhất. Chỗ thầy đã tự sửa được giữ nguyên.'),
+      h('span', { class: 'muted' }, 'Đọc lại ảnh các phiếu đã chấm bằng cách nhận diện mới nhất. Chỗ thầy đã tự sửa được giữ nguyên. ', h('span', { class: 'small' }, `Bản đang dùng: ${VERSION}`)),
       h('button', { onclick: async (ev) => {
         const btn = ev.currentTarget; btn.disabled = true;
+        // Đọc lại bằng cách nhận diện mới nhất: nếu máy chủ đã có bản mới thì lên bản đó trước.
+        if (navigator.onLine && location.protocol === 'https:') {
+          btn.textContent = 'Đang kiểm tra bản mới…';
+          let v = '';
+          try { v = await latestVersion(); } catch {}
+          if (v && v !== VERSION) {
+            try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch {}
+            toast(`Đang lên bản ${v}. Mở lại xong thầy bấm Đọc lại phiếu lần nữa.`, 4000);
+            sess.del('dtm-reload-for'); setTimeout(() => reloadForUpdate(v), 800); return;
+          }
+        }
         const r = await rereadAll(e, (i, n) => { btn.textContent = `Đang đọc ${i + 1}/${n}…`; });
         toast(`Đã đọc lại ${r.done} phiếu, ${r.changed} phiếu có thay đổi` + (r.failed ? `, ${r.failed} phiếu không đọc lại được` : ''), 4000);
         body.innerHTML = ''; resultsTab(e, body);
