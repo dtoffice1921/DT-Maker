@@ -314,6 +314,8 @@ function makeCorrection(meas) {
 
 // ---------------------------------------------------------------- đo độ đậm
 
+const GLARE_WEIGHT = 2;
+
 // Đo một ô: tìm vị trí tối nhất trong vùng ±0.45r quanh tâm dự kiến, lấy trung bình trong đĩa 0.55r,
 // so với nền giấy đo ở vành 1.15r–1.45r. Trả về độ đậm 0..1 (0 = trắng như giấy).
 function measureBubble(rimg, cx, cy, r) {
@@ -351,9 +353,22 @@ function measureBubble(rimg, cx, cy, r) {
     const m = meanAt(ox, oy);
     if (m < best) { best = m; bx = ox; by = oy; }
   }
-  const fill = Math.max(0, Math.min(1, 1 - best / paper));
+  // Vết bút chì tô dày hay bị loá dưới đèn: giữa ô có mảng sáng hơn cả giấy, nên độ tối trung bình
+  // thấp dù ô tô rõ. Phần sáng loá được cộng vào độ đậm, nhưng chỉ khi trong ô đã có than chì
+  // (độ tối từ khoảng 0,08), vì ô trống trên ảnh nhiễu đôi khi cũng có chấm sáng hơn giấy.
+  const gr = 0.7 * r, gs = Math.max(0.5, gr / 7), glareLvl = paper * 1.04;
+  let nIn = 0, nGlare = 0;
+  for (let y = -gr; y <= gr + 1e-9; y += gs) for (let x = -gr; x <= gr + 1e-9; x += gs) {
+    if (x * x + y * y > gr * gr) continue;
+    nIn++;
+    if (px(cx + x, cy + y) > glareLvl) nGlare++;
+  }
+  const glare = nIn ? nGlare / nIn : 0;
+  const dark = Math.max(0, Math.min(1, 1 - best / paper));
+  const hasLead = Math.max(0, Math.min(1, (dark - 0.06) / 0.03));
+  const fill = Math.min(1, dark + GLARE_WEIGHT * glare * hasLead);
   const fillCenter = Math.max(0, Math.min(1, 1 - center / paper));
-  return { fill, fillCenter, dx: bx / r, dy: by / r };
+  return { fill, dark, glare, fillCenter, dx: bx / r, dy: by / r };
 }
 
 // Ngưỡng Otsu trên các giá trị độ đậm của một phiếu.
@@ -439,7 +454,8 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
 
   // Ngưỡng riêng cho phiếu này
   const all = [];
-  const push = (b) => all.push(b.fill);
+  // Ngưỡng tính trên độ tối thật (không cộng phần loá), để vài ô loá không kéo lệch ngưỡng cả phiếu.
+  const push = (b) => all.push(b.dark ?? b.fill);
   sbd.flat().forEach(push); made.flat().forEach(push);
   p1.flat().forEach(push); p2.flat(2).forEach(push); p3.flat(2).forEach(push);
   let T = otsu(all);

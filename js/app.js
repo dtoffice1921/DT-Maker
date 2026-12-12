@@ -530,6 +530,14 @@ async function resultsTab(e, body) {
   put(body, 
     h('div', { class: 'row' }, h('span', {}, `${list.length} bài`, nReview ? h('b', { class: 'warnText' }, ` · ${nReview} bài cần xem lại`) : ''),
       h('button', { class: 'primary', onclick: () => exportXlsx(e, list), disabled: !list.length }, 'Xuất Excel')),
+    list.length ? h('div', { class: 'row' },
+      h('span', { class: 'muted' }, 'Đọc lại ảnh các phiếu đã chấm bằng cách nhận diện mới nhất. Chỗ thầy đã tự sửa được giữ nguyên.'),
+      h('button', { onclick: async (ev) => {
+        const btn = ev.currentTarget; btn.disabled = true;
+        const r = await rereadAll(e, (i, n) => { btn.textContent = `Đang đọc ${i + 1}/${n}…`; });
+        toast(`Đã đọc lại ${r.done} phiếu, ${r.changed} phiếu có thay đổi` + (r.failed ? `, ${r.failed} phiếu không đọc lại được` : ''), 4000);
+        body.innerHTML = ''; resultsTab(e, body);
+      } }, 'Đọc lại phiếu')) : null,
     Object.values(seen).some((v) => v > 1) ? h('div', { class: 'warn' }, 'Có số báo danh bị trùng. Có thể một phiếu được chụp hai lần, hoặc học sinh tô nhầm số báo danh.') : null,
     list.length ? h('table', { class: 'results' },
       h('thead', {}, h('tr', {}, ['#', 'SBD', 'Mã đề', 'P1', 'P2', 'P3', 'Tổng', ''].map((t) => h('th', {}, t)))),
@@ -539,6 +547,55 @@ async function resultsTab(e, body) {
         h('td', {}, h('b', {}, x.score ? fmt(x.score.total) : '?')),
         h('td', { class: 'st' }, x.status === 'ok' ? '✓' : '!'))))) : h('p', { class: 'muted' }, 'Chưa chấm bài nào.'),
   );
+}
+
+// Đọc lại ảnh đã lưu của mọi phiếu trong bài. Câu nào thầy đã tự sửa thì giữ nguyên câu trả lời thầy chọn.
+async function rereadAll(e, onProgress) {
+  const list = await sheets.byExam(e.id);
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  let done = 0, changed = 0, failed = 0;
+  for (const [i, x] of list.entries()) {
+    onProgress(i, list.length);
+    let r;
+    try {
+      const g = await blobToGray(x.img);
+      r = await ask({ type: 'process', w: g.w, h: g.h, data: g.data }, [g.data.buffer]);
+    } catch (err) { r = { ok: false }; }
+    if (!r.ok) { failed++; continue; }
+    const before = JSON.stringify([x.answers, x.made, x.sbd]);
+    const edited = new Set();
+    for (const p of ['p1', 'p2', 'p3']) {
+      const old = x.answers[p] || [];
+      old.forEach((v, q) => { if (!same(v, (x.read[p] || [])[q])) edited.add(`${p}:${q}`); });
+      x.answers[p] = r.answers[p].map((v, q) => (edited.has(`${p}:${q}`) ? old[q] : v));
+    }
+    if (x.made === x.readMade) x.made = r.made; else edited.add('made');
+    if (x.sbd === x.readSbd) x.sbd = r.sbd; else edited.add('sbd');
+    x.read = r.answers; x.readMade = r.made; x.readSbd = r.sbd;
+    // Ảnh lưu đã nắn sẵn nên giữ vùng ảnh cũ và lời báo ảnh mờ cũ; bỏ lời báo ở chỗ thầy đã sửa.
+    const fk = (f) => (f.q == null ? f.part : `${f.part}:${f.q}`);
+    const seen = new Set(x.flags.map(fk));
+    const fresh = r.flags.filter((f) => f.part !== 'photo' && !edited.has(fk(f)));
+    x.flags = [...x.flags.filter((f) => f.part === 'photo'), ...fresh];
+    // Phiếu thầy đã xác nhận chỉ mở lại khi có chỗ cần xem mới.
+    if (x.reviewed && fresh.some((f) => !seen.has(fk(f)))) x.reviewed = false;
+    applyScore(x, e);
+    await sheets.put(x);
+    done++;
+    if (JSON.stringify([x.answers, x.made, x.sbd]) !== before) changed++;
+  }
+  return { done, changed, failed };
+}
+
+async function blobToGray(blob) {
+  const bmp = await createImageBitmap(blob);
+  const c = new OffscreenCanvas(bmp.width, bmp.height);
+  const g = c.getContext('2d');
+  g.drawImage(bmp, 0, 0);
+  const d = g.getImageData(0, 0, bmp.width, bmp.height).data;
+  const out = new Uint8Array(bmp.width * bmp.height);
+  for (let i = 0, j = 0; j < out.length; i += 4, j++) out[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+  return { w: bmp.width, h: bmp.height, data: out };
 }
 
 function exportXlsx(e, list) {
