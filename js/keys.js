@@ -119,8 +119,50 @@ export function checkKeys(keys, settings) {
   const warn = [];
   for (const [code, k] of Object.entries(keys)) {
     if (settings.p1.on && k.p1.filter(Boolean).length < settings.p1.n) warn.push(`Mã ${code}: Phần I có ${k.p1.filter(Boolean).length}/${settings.p1.n} câu`);
-    if (settings.p2.on && k.p2.filter((g) => g.length === 4).length < settings.p2.n) warn.push(`Mã ${code}: Phần II có ${k.p2.filter((g) => g.length === 4).length}/${settings.p2.n} câu`);
+    if (settings.p2.on && k.p2.filter((g) => g.length === 4 && g.every(Boolean)).length < settings.p2.n) warn.push(`Mã ${code}: Phần II có ${k.p2.filter((g) => g.length === 4 && g.every(Boolean)).length}/${settings.p2.n} câu`);
     if (settings.p3.on && k.p3.filter(Boolean).length < settings.p3.n) warn.push(`Mã ${code}: Phần III có ${k.p3.filter(Boolean).length}/${settings.p3.n} câu`);
   }
   return warn;
+}
+
+// ---------- Sửa đáp án từng câu trong thẻ Đáp án
+
+// Phần I: lấy chữ A–D cuối cùng vừa gõ (gõ đè lên chữ cũ vẫn được). Trả về '' nếu ô trống, null nếu không hợp lệ.
+export function normP1(v) {
+  const t = String(v ?? '').trim().toUpperCase();
+  if (!t) return '';
+  const last = t[t.length - 1];
+  return /[A-D]/.test(last) ? last : null;
+}
+
+// Phần III: nhận cả dấu chấm và dấu phẩy thập phân, lưu bằng dấu phẩy như TNMaker (2.5 -> 2,5).
+// Phiếu chỉ có 4 cột tô (dấu trừ, chữ số, dấu phẩy) nên đáp số dài quá 4 kí tự không tô được.
+export function normP3(v) {
+  const t = String(v ?? '').trim().replace(/\s+/g, '').replace(/[.]/g, ',').replace(/^[−–]/, '-');
+  if (!t) return { value: '' };
+  if (!/^-?(\d+(,\d+)?|,\d+)$/.test(t)) return { err: 'Đáp số chỉ gồm chữ số, có thể có dấu trừ ở đầu và một dấu phẩy hoặc dấu chấm thập phân' };
+  if (t.length > 4) return { err: 'Phiếu chỉ tô được 4 kí tự (kể cả dấu trừ và dấu phẩy)' };
+  return { value: t };
+}
+
+// Bản đáp án một mã đề đủ số câu theo Cấu hình, để hiện và sửa từng ô.
+export function padKey(k, settings) {
+  const src = k || { p1: [], p2: [], p3: [] };
+  const n = (p) => Math.max(settings[p].on ? settings[p].n : 0, (src[p] || []).length);
+  return {
+    p1: Array.from({ length: n('p1') }, (_, i) => (src.p1[i] || '').toUpperCase()),
+    p2: Array.from({ length: n('p2') }, (_, i) => [0, 1, 2, 3].map((j) => ((src.p2[i] || [])[j] || ''))),
+    p3: Array.from({ length: n('p3') }, (_, i) => String(src.p3[i] ?? '')),
+  };
+}
+
+// Các ô khác nhau giữa hai bản đáp án, dạng 'p1:3', 'p2:1:0', 'p3:2'.
+export function keyDiff(a, b) {
+  const out = [];
+  const A = a || { p1: [], p2: [], p3: [] }, B = b || { p1: [], p2: [], p3: [] };
+  const len = (p) => Math.max((A[p] || []).length, (B[p] || []).length);
+  for (let i = 0; i < len('p1'); i++) if ((A.p1[i] || '') !== (B.p1[i] || '')) out.push(`p1:${i}`);
+  for (let i = 0; i < len('p2'); i++) for (let j = 0; j < 4; j++) if (((A.p2[i] || [])[j] || '') !== ((B.p2[i] || [])[j] || '')) out.push(`p2:${i}:${j}`);
+  for (let i = 0; i < len('p3'); i++) if (String(A.p3[i] ?? '') !== String(B.p3[i] ?? '')) out.push(`p3:${i}`);
+  return out;
 }

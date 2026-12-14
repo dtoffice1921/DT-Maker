@@ -2,7 +2,7 @@
 import { VERSION } from './version.js';
 import { exams, sheets, uid, persist } from './store.js';
 import { defaultSettings, validateSettings, maxScore, counts, score, fmt, LIMITS } from './scoring.js';
-import { parseQrText, parseKeySheet, checkKeys, keyToString } from './keys.js';
+import { parseQrText, parseKeySheet, checkKeys, keyToString, normP1, normP3, padKey, keyDiff } from './keys.js';
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera, dropKept, hasKept } from './camera.js';
@@ -140,8 +140,17 @@ window.addEventListener('online', netBadge);
 window.addEventListener('offline', netBadge);
 window.addEventListener('load', netBadge);
 
+// Đang sửa đáp án mà chưa lưu: hỏi trước khi rời trang (bấm thẻ khác, nút quay lại).
+let leaveGuard = null;
+document.addEventListener('click', (ev) => {
+  const a = ev.target.closest && ev.target.closest('a[href^="#"]');
+  if (a && leaveGuard && !leaveGuard()) { ev.preventDefault(); ev.stopPropagation(); }
+}, true);
+window.addEventListener('beforeunload', (ev) => { if (leaveGuard && !leaveGuard(true)) { ev.preventDefault(); ev.returnValue = ''; } });
+
 // Mỗi lần chuyển trang vẽ vào một khung mới, để hai lần chuyển nhanh liên tiếp không vẽ chồng lên nhau.
 async function route() {
+  leaveGuard = null;
   stopCamera(true);
   if (pendingUpdate && !busy() && reloadForUpdate(pendingUpdate)) return;
   const [, page, id, tab] = (location.hash.slice(1) || '/').split('/');
@@ -288,7 +297,7 @@ function keysTab(e, body) {
     h('div', { id: 'qrbox' }),
     h('h3', {}, `${codes.length} mã đề`),
     warns.length ? h('div', { class: 'warn' }, h('b', {}, 'Đáp án thiếu câu so với cấu hình:'), h('ul', {}, warns.slice(0, 8).map((w) => h('li', {}, w)))) : null,
-    codes.length ? h('table', { class: 'keys' }, h('tbody', {}, codes.map((c) => h('tr', {}, h('td', {}, h('b', {}, c)), h('td', { class: 'mono' }, keyToString(e.keys[c])))))) : h('p', { class: 'muted' }, 'Chưa có đáp án.'),
+    codes.length ? keyEditor(e, codes) : h('p', { class: 'muted' }, 'Chưa có đáp án.'),
     codes.length ? h('button', { class: 'danger', onclick: async () => {
       if (!confirm('Xoá toàn bộ đáp án của bài này?')) return;
       e.keys = {}; await exams.put(e); await rescoreAll(e); route();
@@ -305,6 +314,130 @@ async function addKeys(e, keys, from) {
   await rescoreAll(e);
   toast(`Đã thêm ${n} mã đề từ ${from}`);
   route();
+}
+
+// Xem lại và sửa đáp án từng mã đề. Sửa trên bản nháp; chỉ khi bấm "Lưu đáp án" mới thay đáp án
+// và chấm lại các bài đã chấm của mã đề đó.
+function keyEditor(e, codes) {
+  const s = e.settings;
+  const sk = `dtm-keycode-${e.id}`;
+  let code = codes.includes(sess.get(sk)) ? sess.get(sk) : codes[0];
+  let base, draft;
+  const load = () => { base = padKey(e.keys[code], s); draft = structuredClone(base); };
+  load();
+  const wrap = h('div', { class: 'keyview' });
+  const bar = h('div', { class: 'keybar', hidden: true });
+  const diff = () => keyDiff(base, draft);
+  leaveGuard = (silent) => {
+    const n = diff().length;
+    if (!n) return true;
+    return silent ? false : confirm(`Mã đề ${code} có ${n} chỗ sửa chưa lưu. Bỏ các chỗ sửa đó?`);
+  };
+
+  function refreshBar() {
+    const d = diff(), n = d.length;
+    bar.hidden = !n;
+    bar.replaceChildren(
+      h('span', {}, 'Đã sửa ', h('b', {}, n), ' chỗ, chưa lưu'),
+      h('div', { class: 'kbtns' },
+        h('button', { onclick: () => { draft = structuredClone(base); render(); } }, 'Huỷ thay đổi'),
+        h('button', { class: 'primary', onclick: saveKey }, 'Lưu đáp án')));
+    const set = new Set(d);
+    wrap.querySelectorAll('[data-k]').forEach((el) => el.classList.toggle('chg', set.has(el.dataset.k)));
+  }
+
+  async function saveKey(ev) {
+    const btn = ev.currentTarget; btn.disabled = true; btn.textContent = 'Đang lưu…';
+    const n = diff().length;
+    e.keys[code] = structuredClone(draft);
+    await exams.put(e);
+    const list = (await sheets.byExam(e.id)).filter((x) => x.made === code);
+    let changed = 0;
+    for (const x of list) {
+      const before = x.score ? x.score.total : null;
+      applyScore(x, e);
+      if ((x.score ? x.score.total : null) !== before) changed++;
+      await sheets.put(x);
+    }
+    base = structuredClone(draft);
+    toast(`Đã lưu ${n} chỗ sửa ở mã đề ${code}.` + (list.length ? ` Đã chấm lại ${list.length} bài, ${changed} bài đổi điểm.` : ''), 4500);
+    leaveGuard = null;
+    route();
+  }
+
+  // Phần I và Phần III: chạm vào ô để gõ.
+  function inputCell(part, i) {
+    const k = `${part}:${i}`;
+    const inp = h('input', {
+      value: draft[part][i] || '', autocomplete: 'off', autocapitalize: part === 'p1' ? 'characters' : 'off', spellcheck: 'false',
+      enterkeyhint: 'done', 'aria-label': `${part === 'p1' ? 'Phần I' : 'Phần III'} câu ${i + 1}`,
+      placeholder: '—',
+      onfocus: (ev) => { const t = ev.target; setTimeout(() => { try { t.setSelectionRange(0, t.value.length); } catch {} }, 0); },
+      onkeydown: (ev) => { if (ev.key === 'Enter') ev.target.blur(); },
+    });
+    if (part === 'p1') {
+      inp.addEventListener('input', () => {
+        const v = normP1(inp.value);
+        if (v === null) { inp.value = draft.p1[i] || ''; toast('Phần I chỉ nhận A, B, C, D'); return; }
+        draft.p1[i] = v; inp.value = v; refreshBar();
+        if (v) inp.blur();
+      });
+    } else {
+      inp.addEventListener('change', () => {
+        const r = normP3(inp.value);
+        if (r.err) { toast(r.err, 4000); inp.value = draft.p3[i] || ''; return; }
+        draft.p3[i] = r.value; inp.value = r.value; refreshBar();
+      });
+    }
+    return h('label', { class: `kcell ${part}`, 'data-k': k }, h('span', {}, `Câu ${i + 1}`), inp);
+  }
+
+  // Phần II: chạm vào ô thì hiện hộp chọn Đúng hoặc Sai.
+  function tfCell(i, j) {
+    const k = `p2:${i}:${j}`;
+    const v = draft.p2[i][j];
+    return h('td', { 'data-k': k }, h('button', { class: 'tfcell', onclick: () => pickTF(i, j) }, v === 'D' ? 'Đúng' : v === 'S' ? 'Sai' : '—'));
+  }
+  function pickTF(i, j) {
+    const cur = draft.p2[i][j];
+    const close = () => dlg.remove();
+    const choose = (v) => { draft.p2[i][j] = v; close(); render(); };
+    const dlg = h('div', { class: 'modal', onclick: (ev) => { if (ev.target === dlg) close(); } },
+      h('div', { class: 'sheet-box', role: 'dialog', 'aria-modal': 'true' },
+        h('b', {}, `Mã ${code} · Phần II câu ${i + 1}, ý ${'abcd'[j]}`),
+        h('div', { class: 'muted' }, `Đáp án đang lưu: ${base.p2[i][j] === 'D' ? 'Đúng' : base.p2[i][j] === 'S' ? 'Sai' : 'chưa có'}`),
+        h('div', { class: 'tfpick' },
+          h('button', { class: cur === 'D' ? 'on' : '', onclick: () => choose('D') }, 'Đúng'),
+          h('button', { class: cur === 'S' ? 'on' : '', onclick: () => choose('S') }, 'Sai')),
+        h('button', { class: 'link', onclick: close }, 'Đóng')));
+    document.body.append(dlg);
+  }
+
+  function render() {
+    const sel = h('select', { class: 'short', onchange: (ev) => {
+      const to = ev.target.value;
+      if (diff().length && !confirm(`Mã đề ${code} có ${diff().length} chỗ sửa chưa lưu. Bỏ các chỗ sửa đó?`)) { ev.target.value = code; return; }
+      code = to; sess.set(sk, code); load(); render();
+    } }, codes.map((c) => h('option', { value: c, selected: c === code }, c)));
+    const parts = [];
+    if (s.p1.on && draft.p1.length) parts.push(h('h4', {}, 'Phần I · A–D'),
+      h('div', { class: 'kgrid' }, draft.p1.map((_, i) => inputCell('p1', i))));
+    if (s.p2.on && draft.p2.length) parts.push(h('h4', {}, 'Phần II · Đúng/Sai'),
+      h('table', { class: 'ktf' },
+        h('thead', {}, h('tr', {}, ['Câu', 'a', 'b', 'c', 'd'].map((t) => h('th', {}, t)))),
+        h('tbody', {}, draft.p2.map((_, i) => h('tr', {}, h('td', {}, i + 1), [0, 1, 2, 3].map((j) => tfCell(i, j)))))));
+    if (s.p3.on && draft.p3.length) parts.push(h('h4', {}, 'Phần III · Trả lời ngắn'),
+      h('div', { class: 'kgrid' }, draft.p3.map((_, i) => inputCell('p3', i))),
+      h('div', { class: 'muted small' }, 'Gõ dấu chấm hay dấu phẩy thập phân đều được, máy lưu là dấu phẩy (2.5 thành 2,5).'));
+    wrap.replaceChildren(
+      h('h3', {}, 'Xem và sửa đáp án'),
+      h('label', { class: 'row left' }, 'Mã đề cần xem', sel),
+      h('div', { class: 'muted small' }, 'Chạm vào ô để sửa. Sửa xong bấm Lưu đáp án, các bài đã chấm của mã đề này sẽ được chấm lại.'),
+      ...parts, bar);
+    refreshBar();
+  }
+  render();
+  return wrap;
 }
 
 async function scanQr(e, body) {

@@ -56,3 +56,22 @@ if (real) {
   }
 }
 console.log('keys: OK');
+
+// Sửa đáp án từng câu
+import { normP1, normP3, padKey, keyDiff } from '../js/keys.js';
+assert.equal(normP1('b'), 'B'); assert.equal(normP1('BC'), 'C'); assert.equal(normP1(''), ''); assert.equal(normP1('x'), null); assert.equal(normP1('E'), null);
+assert.deepEqual(normP3('2.5'), { value: '2,5' }); assert.deepEqual(normP3('2,5'), { value: '2,5' }); assert.deepEqual(normP3(' -3 '), { value: '-3' });
+assert.deepEqual(normP3('.75'), { value: ',75' }); assert.deepEqual(normP3(''), { value: '' });
+assert.ok(normP3('1,2,3').err); assert.ok(normP3('abc').err); assert.ok(normP3('12345').err); assert.ok(normP3('-1,25').err);
+const pk = padKey({ p1: ['A'], p2: [['D']], p3: [] }, defaultSettings());
+assert.equal(pk.p1.length, 18); assert.deepEqual(pk.p2[0], ['D', '', '', '']); assert.equal(pk.p2.length, 4); assert.equal(pk.p3.length, 6);
+assert.deepEqual(keyDiff(k['1201'], k['1201']), []);
+const ed = structuredClone(k['1201']); ed.p1[2] = 'A'; ed.p2[1][3] = 'S'; ed.p3[1] = '2,6';
+assert.deepEqual(keyDiff(k['1201'], ed), ['p1:2', 'p2:1:3', 'p3:1']);
+// Đáp án sửa bằng dấu chấm và bài làm tô dấu phẩy vẫn khớp khi chấm
+import { score } from '../js/scoring.js';
+const key2 = structuredClone(k['1201']); key2.p3[1] = normP3('2.5').value;
+const ans = { p1: [...key2.p1], p2: key2.p2.map((g) => [...g]), p3: [...key2.p3] };
+assert.equal(score(ans, key2, defaultSettings()).p3Correct, 6);
+for (const mode of ['number', 'text']) { const s = { ...defaultSettings(), p3Compare: mode }; const a2 = structuredClone(ans); a2.p3[1] = '2.5'; assert.equal(score(a2, key2, s).p3Correct, 6, mode); }
+console.log('sửa đáp án: ok');
