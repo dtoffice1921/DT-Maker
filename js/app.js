@@ -185,6 +185,8 @@ async function newExam() {
 async function examPage(id, tab, app) {
   const e = await exams.get(id);
   if (!e) { location.hash = '#/'; return; }
+  // Cách tính điểm đổi (bản 2026-12-14-24: câu Phần I "Tất cả" ai cũng có điểm): chấm lại một lần các bài đã chấm.
+  if ((e.rule || 0) < 2) { e.rule = 2; await rescoreAll(e); await exams.put(e); }
   const tabs = [['caidat', 'Cấu hình'], ['dapan', 'Đáp án'], ['cham', 'Chấm'], ['ketqua', 'Kết quả']];
   put(app, 
     h('header', { class: 'bar' }, h('a', { href: '#/', class: 'back' }, '‹'), h('h2', {}, e.name)),
@@ -383,6 +385,7 @@ function keyEditor(e, codes) {
       btns.forEach((b) => b.classList.toggle('on', sel.has(b.textContent)));
       note.textContent = sel.size > 1 ? `Câu này có ${sel.size === 4 ? 'cả 4' : sel.size} đáp án đúng: học sinh tô một ô bất kì trong số đó đều được điểm.`
         : 'Chạm một chữ để đổi đáp án. Câu đề sai thì chạm thêm chữ khác (hoặc Tất cả) để có nhiều đáp án đúng.';
+      if (sel.size === 4) note.textContent = 'Tất cả: em nào cũng được điểm câu này, kể cả bỏ trống hay tô nhiều ô.';
     };
     const close = () => dlg.remove();
     const dlg = h('div', { class: 'modal', onclick: (ev) => { if (ev.target === dlg) close(); } },

@@ -90,13 +90,17 @@ assert.match(keyToString({ p1: ['A', 'BC', 'D'], p2: [], p3: [] }), /^A\[BC\]D#/
   assert.equal(full.p1Correct, 18);
   a.p1[0] = 'D'; a.p1[1] = 'C'; assert.equal(score(a, key, s).p1Correct, 18);
   a.p1[1] = 'A'; assert.equal(score(a, key, s).p1Correct, 17); // A không thuộc BC
-  a.p1[0] = '*'; assert.equal(score(a, key, s).p1Correct, 16); // tô 2 ô: không điểm
-  a.p1[0] = ''; assert.equal(score(a, key, s).p1Correct, 16); // bỏ trống: không điểm
+  a.p1[0] = '*'; assert.equal(score(a, key, s).p1Correct, 17); // câu Tất cả: tô 2 ô vẫn có điểm
+  a.p1[0] = ''; assert.equal(score(a, key, s).p1Correct, 17); // câu Tất cả: bỏ trống vẫn có điểm
+  key.p1[0] = 'ABC'; assert.equal(score(a, key, s).p1Correct, 16); a.p1[0] = '*'; assert.equal(score(a, key, s).p1Correct, 16); // 3 đáp án: bỏ trống, tô 2 ô không điểm
+  a.p1[0] = ''; key.p1[0] = 'ABCD';
   // khoanh: câu 2 tô A sai -> đỏ ở A, vàng nét đứt ở B và C; câu 1 bỏ trống -> vàng ở cả 4 ô
   const pos = { p1: Array.from({ length: 18 }, (_, i) => [0, 1, 2, 3].map((j) => [j, i])), p2: [], p3: [] };
   const m = sheetMarks({ answers: a }, key, { ...s, p2: { ...s.p2, on: false }, p3: { ...s.p3, on: false } }, pos);
   const at = (q) => m.filter((x) => x.y === q).map((x) => `${'ABCD'[x.x]}${x.kind}${x.dashed ? '-' : ''}`).sort().join(' ');
-  assert.equal(at(0), 'Ablank Bblank Cblank Dblank');
+  assert.equal(at(0), ''); // câu Tất cả bỏ trống: không khoanh
+  key.p1[0] = 'ABC'; assert.equal(sheetMarks({ answers: a }, key, { ...s, p2: { ...s.p2, on: false }, p3: { ...s.p3, on: false } }, pos).filter((x) => x.y === 0).map((x) => 'ABCD'[x.x] + x.kind).sort().join(' '), 'Ablank Bblank Cblank');
+  key.p1[0] = 'ABCD';
   assert.equal(at(1), 'Abad Bblank- Cblank-');
   a.p1[1] = 'C'; assert.equal(at.call(null, 1) && sheetMarks({ answers: a }, key, { ...s, p2: { ...s.p2, on: false }, p3: { ...s.p3, on: false } }, pos).filter((x) => x.y === 1).map((x) => `${'ABCD'[x.x]}${x.kind}`).join(), 'Cok');
 }

@@ -31,6 +31,8 @@ export function sheetMarks(x, key, settings, pos) {
     if (!ks.length) return;
     const at = (l) => q[P1.indexOf(l)];
     // Câu nhiều đáp án đúng: tô một ô trong đó thì khoanh xanh ô đó; bỏ trống hay sai thì khoanh vàng mọi ô đúng.
+    // Câu Tất cả: ai cũng có điểm, chỉ khoanh xanh ô học sinh tô (nếu tô một ô).
+    if (ks.length === 4) { if (P1.includes(a)) add(at(a), 'ok'); return; }
     if (!a) ks.forEach((l) => add(at(l), 'blank'));
     else if (sc.detail.p1[i]) add(at(a), 'ok');
     else { if (P1.includes(a)) add(at(a), 'bad'); ks.forEach((l) => add(at(l), 'blank', true)); }

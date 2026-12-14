@@ -66,8 +66,9 @@ export function score(answers, key, s) {
     for (let i = 0; i < s.p1.n; i++) {
       // Đáp án có thể gồm nhiều chữ (câu đề sai, ví dụ "AB" hay "ABCD"): tô một ô bất kì trong đó là đúng.
       // Học sinh tô từ 2 ô trở lên thì máy đọc là '*', không được điểm như mọi câu khác.
-      const a = answers.p1[i] || '';
-      const ok = /^[A-D]$/.test(a) && p1Letters(key.p1[i]).includes(a);
+      // Riêng câu đặt cả 4 đáp án (Tất cả) thì em nào cũng được điểm, kể cả bỏ trống hay tô nhiều ô.
+      const a = answers.p1[i] || '', ks = p1Letters(key.p1[i]);
+      const ok = ks.length === 4 || (/^[A-D]$/.test(a) && ks.includes(a));
       out.detail.p1.push(ok);
       if (ok) out.p1Correct++;
     }

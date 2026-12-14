@@ -9,7 +9,7 @@ Mọi thứ chạy trên máy: ảnh phiếu, bài làm và điểm chỉ lưu t
 - **Cấu hình từng bài:** số câu và điểm của từng phần, bật hoặc tắt từng phần.
   - Mặc định: Phần 1 có 18 câu, tổng 4,5 điểm. Phần 2 có 4 câu, đúng 1/2/3/4 ý được 0,25/0,5/0,75/1 điểm. Phần 3 có 6 câu, tổng 1,5 điểm.
   - Tối đa trên phiếu: 40 câu Phần 1, 8 câu Phần 2, 6 câu Phần 3.
-- **Đáp án:** nhập tệp Excel của TNMaker, quét mã QR bằng camera hoặc chọn ảnh QR. Quét nhiều QR thì các mã đề được gộp lại. Phần **Xem và sửa đáp án** hiện đáp án từng mã đề; chạm vào ô để sửa (Phần I chọn A–D, chọn được nhiều chữ hoặc Tất cả cho câu đề sai, học sinh tô một ô bất kì trong số đó đều được điểm; Phần III gõ đáp số, dấu chấm hay phẩy đều được, Phần II chọn Đúng/Sai), bấm **Lưu đáp án** thì các bài đã chấm của mã đề đó được chấm lại.
+- **Đáp án:** nhập tệp Excel của TNMaker, quét mã QR bằng camera hoặc chọn ảnh QR. Quét nhiều QR thì các mã đề được gộp lại. Phần **Xem và sửa đáp án** hiện đáp án từng mã đề; chạm vào ô để sửa (Phần I chọn A–D, chọn được nhiều chữ hoặc Tất cả cho câu đề sai, học sinh tô một ô bất kì trong số đó đều được điểm, câu đặt Tất cả thì em nào cũng được điểm; Phần III gõ đáp số, dấu chấm hay phẩy đều được, Phần II chọn Đúng/Sai), bấm **Lưu đáp án** thì các bài đã chấm của mã đề đó được chấm lại.
 - **Chấm bằng camera:** đưa phiếu vào khung, máy tự chụp khi thấy đủ 4 dấu góc và phiếu đứng yên. Cũng chấm được từ ảnh có sẵn.
 - **Câu chưa chắc thì hỏi lại, không tự cho 0 điểm:**
   - ô tô nhạt, tô lệch, tẩy chưa sạch, tô nhiều ô;
