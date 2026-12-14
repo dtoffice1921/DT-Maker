@@ -2,7 +2,7 @@
 import { VERSION } from './version.js';
 import { exams, sheets, uid, persist } from './store.js';
 import { defaultSettings, validateSettings, maxScore, counts, score, fmt, LIMITS } from './scoring.js';
-import { parseQrText, parseKeySheet, checkKeys, keyToString, normP1, normP3, padKey, keyDiff } from './keys.js';
+import { parseQrText, parseKeySheet, checkKeys, keyToString, normP3, padKey, keyDiff, normKeyP1, showKeyP1 } from './keys.js';
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera, dropKept, hasKept } from './camera.js';
@@ -365,30 +365,55 @@ function keyEditor(e, codes) {
     route();
   }
 
-  // Phần I và Phần III: chạm vào ô để gõ.
+  // Phần I: chạm vào ô thì hiện hộp chọn A, B, C, D. Chọn được nhiều chữ cho câu đề sai.
+  function p1Cell(i) {
+    const v = draft.p1[i];
+    return h('button', { class: 'kcell p1' + (v.length > 1 ? ' multi' : ''), 'data-k': `p1:${i}`, onclick: () => pickP1(i) },
+      h('span', {}, `Câu ${i + 1}`), h('b', {}, v ? showKeyP1(v) : '—'));
+  }
+  function pickP1(i) {
+    const sel = new Set(draft.p1[i]);
+    let fresh = true; // lần chạm đầu thay đáp án cũ (câu một đáp án), các lần sau chọn thêm hoặc bỏ
+    const btns = ['A', 'B', 'C', 'D'].map((l) => h('button', { onclick: () => {
+      if (fresh && sel.size === 1) { sel.clear(); sel.add(l); } else if (sel.has(l)) sel.delete(l); else sel.add(l);
+      fresh = false; paint();
+    } }, l));
+    const note = h('div', { class: 'muted small' });
+    const paint = () => {
+      btns.forEach((b) => b.classList.toggle('on', sel.has(b.textContent)));
+      note.textContent = sel.size > 1 ? `Câu này có ${sel.size === 4 ? 'cả 4' : sel.size} đáp án đúng: học sinh tô một ô bất kì trong số đó đều được điểm.`
+        : 'Chạm một chữ để đổi đáp án. Câu đề sai thì chạm thêm chữ khác (hoặc Tất cả) để có nhiều đáp án đúng.';
+    };
+    const close = () => dlg.remove();
+    const dlg = h('div', { class: 'modal', onclick: (ev) => { if (ev.target === dlg) close(); } },
+      h('div', { class: 'sheet-box', role: 'dialog', 'aria-modal': 'true' },
+        h('b', {}, `Mã ${code} · Phần I câu ${i + 1}`),
+        h('div', { class: 'muted' }, `Đáp án đang lưu: ${base.p1[i] ? showKeyP1(base.p1[i]) : 'chưa có'}`),
+        h('div', { class: 'abcdpick' }, btns),
+        note,
+        h('div', { class: 'kbtns2' },
+          h('button', { onclick: () => { ['A', 'B', 'C', 'D'].forEach((l) => sel.add(l)); fresh = false; paint(); } }, 'Tất cả (A, B, C, D)'),
+          h('button', { class: 'primary', onclick: () => { draft.p1[i] = normKeyP1([...sel].join('')); close(); render(); } }, 'Xong')),
+        h('button', { class: 'link', onclick: close }, 'Đóng, không đổi')));
+    paint();
+    document.body.append(dlg);
+  }
+
+  // Phần III: chạm vào ô để gõ.
   function inputCell(part, i) {
     const k = `${part}:${i}`;
     const inp = h('input', {
-      value: draft[part][i] || '', autocomplete: 'off', autocapitalize: part === 'p1' ? 'characters' : 'off', spellcheck: 'false',
-      enterkeyhint: 'done', 'aria-label': `${part === 'p1' ? 'Phần I' : 'Phần III'} câu ${i + 1}`,
+      value: draft[part][i] || '', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false',
+      enterkeyhint: 'done', 'aria-label': `Phần III câu ${i + 1}`,
       placeholder: '—',
       onfocus: (ev) => { const t = ev.target; setTimeout(() => { try { t.setSelectionRange(0, t.value.length); } catch {} }, 0); },
       onkeydown: (ev) => { if (ev.key === 'Enter') ev.target.blur(); },
     });
-    if (part === 'p1') {
-      inp.addEventListener('input', () => {
-        const v = normP1(inp.value);
-        if (v === null) { inp.value = draft.p1[i] || ''; toast('Phần I chỉ nhận A, B, C, D'); return; }
-        draft.p1[i] = v; inp.value = v; refreshBar();
-        if (v) inp.blur();
-      });
-    } else {
-      inp.addEventListener('change', () => {
-        const r = normP3(inp.value);
-        if (r.err) { toast(r.err, 4000); inp.value = draft.p3[i] || ''; return; }
-        draft.p3[i] = r.value; inp.value = r.value; refreshBar();
-      });
-    }
+    inp.addEventListener('change', () => {
+      const r = normP3(inp.value);
+      if (r.err) { toast(r.err, 4000); inp.value = draft.p3[i] || ''; return; }
+      draft.p3[i] = r.value; inp.value = r.value; refreshBar();
+    });
     return h('label', { class: `kcell ${part}`, 'data-k': k }, h('span', {}, `Câu ${i + 1}`), inp);
   }
 
@@ -421,7 +446,7 @@ function keyEditor(e, codes) {
     } }, codes.map((c) => h('option', { value: c, selected: c === code }, c)));
     const parts = [];
     if (s.p1.on && draft.p1.length) parts.push(h('h4', {}, 'Phần I · A–D'),
-      h('div', { class: 'kgrid' }, draft.p1.map((_, i) => inputCell('p1', i))));
+      h('div', { class: 'kgrid' }, draft.p1.map((_, i) => p1Cell(i))));
     if (s.p2.on && draft.p2.length) parts.push(h('h4', {}, 'Phần II · Đúng/Sai'),
       h('table', { class: 'ktf' },
         h('thead', {}, h('tr', {}, ['Câu', 'a', 'b', 'c', 'd'].map((t) => h('th', {}, t)))),
@@ -1021,7 +1046,7 @@ async function sheetPage(id, app) {
     if (part === 'p1') {
       const cur = x.answers.p1[q];
       put(box, h('div', { class: 'choices' }, ['A', 'B', 'C', 'D', ''].map((v) => h('button', {
-        class: (cur === v ? 'on' : '') + (key && key.p1[q] === v && v ? ' key' : ''),
+        class: (cur === v ? 'on' : '') + (key && v && normKeyP1(key.p1[q]).includes(v) ? ' key' : ''),
         onclick: () => { x.answers.p1[q] = v; save(); },
       }, v || 'Trống'))));
     } else if (part === 'p2') {

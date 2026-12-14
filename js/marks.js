@@ -4,7 +4,7 @@
 //  - vàng: đáp án đúng của câu (ý) học sinh bỏ trống
 //  - vàng nét đứt: đáp án đúng của câu (ý) học sinh làm sai ở Phần I, II
 //  Phần III so từng cột: kí tự đúng vòng xanh, kí tự sai vòng đỏ, ô đáp án của cột sai hoặc thiếu vòng vàng.
-import { score } from './scoring.js';
+import { score, p1Letters } from './scoring.js';
 
 export const MARK = { ok: '#22c55e', bad: '#ef4444', blank: '#facc15' };
 
@@ -27,12 +27,13 @@ export function sheetMarks(x, key, settings, pos) {
   const sc = score(x.answers, key, settings);
   const add = (p, kind, dashed = false) => { if (p) marks.push({ x: p[0], y: p[1], kind, dashed }); };
   pos.p1.forEach((q, i) => {
-    const a = x.answers.p1[i] || '', k = (key.p1[i] || '').toUpperCase();
-    if (!k) return;
-    const ka = P1.indexOf(k);
-    if (!a) add(q[ka], 'blank');
-    else if (sc.detail.p1[i]) add(q[ka], 'ok');
-    else { if (P1.includes(a)) add(q[P1.indexOf(a)], 'bad'); add(q[ka], 'blank', true); }
+    const a = x.answers.p1[i] || '', ks = p1Letters(key.p1[i]);
+    if (!ks.length) return;
+    const at = (l) => q[P1.indexOf(l)];
+    // Câu nhiều đáp án đúng: tô một ô trong đó thì khoanh xanh ô đó; bỏ trống hay sai thì khoanh vàng mọi ô đúng.
+    if (!a) ks.forEach((l) => add(at(l), 'blank'));
+    else if (sc.detail.p1[i]) add(at(a), 'ok');
+    else { if (P1.includes(a)) add(at(a), 'bad'); ks.forEach((l) => add(at(l), 'blank', true)); }
   });
   pos.p2.forEach((q, i) => q.forEach((it, j) => {
     const a = (x.answers.p2[i] || [])[j] || '', k = (key.p2[i] || [])[j] || '';

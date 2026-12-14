@@ -38,8 +38,9 @@ export function parseKeyString(s) {
   };
 }
 
+// Câu Phần I nhiều đáp án đúng ghi trong ngoặc, ví dụ AB[CD]D.
 export function keyToString(k) {
-  return `${k.p1.join('')}#${k.p2.map((g) => g.map((x) => (x === 'D' ? 'Đ' : x)).join('')).join('_')}#${k.p3.join('_')}`;
+  return `${k.p1.map((x) => (String(x || '').length > 1 ? `[${x}]` : x)).join('')}#${k.p2.map((g) => g.map((x) => (x === 'D' ? 'Đ' : x)).join('')).join('_')}#${k.p3.join('_')}`;
 }
 
 // Nhãn phần ở cột đầu, ví dụ "Phần I", "PHẦN II", "Part 3", hay chỉ "III".
@@ -101,7 +102,7 @@ export function parseKeySheet(rows) {
     next[part] = Math.max(next[part], q);
     codes.forEach((code, i) => {
       const v = vals[i];
-      if (part === 'p1') keys[code].p1[q - 1] = v.toUpperCase();
+      if (part === 'p1') keys[code].p1[q - 1] = normKeyP1(v);
       else if (part === 'p2') keys[code].p2[q - 1] = [...v.replace(/[\s_,;|-]/g, '')].map(normTF);
       else keys[code].p3[q - 1] = v;
     });
@@ -127,6 +128,12 @@ export function checkKeys(keys, settings) {
 
 // ---------- Sửa đáp án từng câu trong thẻ Đáp án
 
+// Đáp án Phần I lưu thành các chữ A–D xếp theo thứ tự, không trùng: "B", "AB", "ABCD" (cả 4 đều đúng).
+export function normKeyP1(v) { return [...new Set(String(v ?? '').toUpperCase().replace(/[^A-D]/g, ''))].sort().join(''); }
+
+// Cách hiện một ô đáp án Phần I: "B", "A, B", "Tất cả".
+export function showKeyP1(v) { const t = normKeyP1(v); return t.length === 4 ? 'Tất cả' : [...t].join(', '); }
+
 // Phần I: lấy chữ A–D cuối cùng vừa gõ (gõ đè lên chữ cũ vẫn được). Trả về '' nếu ô trống, null nếu không hợp lệ.
 export function normP1(v) {
   const t = String(v ?? '').trim().toUpperCase();
@@ -150,7 +157,7 @@ export function padKey(k, settings) {
   const src = k || { p1: [], p2: [], p3: [] };
   const n = (p) => Math.max(settings[p].on ? settings[p].n : 0, (src[p] || []).length);
   return {
-    p1: Array.from({ length: n('p1') }, (_, i) => (src.p1[i] || '').toUpperCase()),
+    p1: Array.from({ length: n('p1') }, (_, i) => normKeyP1(src.p1[i])),
     p2: Array.from({ length: n('p2') }, (_, i) => [0, 1, 2, 3].map((j) => ((src.p2[i] || [])[j] || ''))),
     p3: Array.from({ length: n('p3') }, (_, i) => String(src.p3[i] ?? '')),
   };

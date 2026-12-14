@@ -75,3 +75,29 @@ const ans = { p1: [...key2.p1], p2: key2.p2.map((g) => [...g]), p3: [...key2.p3]
 assert.equal(score(ans, key2, defaultSettings()).p3Correct, 6);
 for (const mode of ['number', 'text']) { const s = { ...defaultSettings(), p3Compare: mode }; const a2 = structuredClone(ans); a2.p3[1] = '2.5'; assert.equal(score(a2, key2, s).p3Correct, 6, mode); }
 console.log('sửa đáp án: ok');
+
+// Phần I nhiều đáp án đúng (câu đề sai)
+import { normKeyP1, showKeyP1 } from '../js/keys.js';
+import { sheetMarks } from '../js/marks.js';
+assert.equal(normKeyP1('b,a'), 'AB'); assert.equal(normKeyP1('DCBA'), 'ABCD'); assert.equal(normKeyP1(''), '');
+assert.equal(showKeyP1('AB'), 'A, B'); assert.equal(showKeyP1('ABCD'), 'Tất cả'); assert.equal(showKeyP1('C'), 'C');
+assert.match(keyToString({ p1: ['A', 'BC', 'D'], p2: [], p3: [] }), /^A\[BC\]D#/);
+{
+  const s = defaultSettings();
+  const key = structuredClone(k['1201']); key.p1[0] = 'ABCD'; key.p1[1] = 'BC';
+  const a = { p1: [...k['1201'].p1], p2: k['1201'].p2.map((g) => [...g]), p3: [...k['1201'].p3] };
+  const full = score(a, key, s); // câu 1 tô A (trong ABCD), câu 2 tô B (trong BC)
+  assert.equal(full.p1Correct, 18);
+  a.p1[0] = 'D'; a.p1[1] = 'C'; assert.equal(score(a, key, s).p1Correct, 18);
+  a.p1[1] = 'A'; assert.equal(score(a, key, s).p1Correct, 17); // A không thuộc BC
+  a.p1[0] = '*'; assert.equal(score(a, key, s).p1Correct, 16); // tô 2 ô: không điểm
+  a.p1[0] = ''; assert.equal(score(a, key, s).p1Correct, 16); // bỏ trống: không điểm
+  // khoanh: câu 2 tô A sai -> đỏ ở A, vàng nét đứt ở B và C; câu 1 bỏ trống -> vàng ở cả 4 ô
+  const pos = { p1: Array.from({ length: 18 }, (_, i) => [0, 1, 2, 3].map((j) => [j, i])), p2: [], p3: [] };
+  const m = sheetMarks({ answers: a }, key, { ...s, p2: { ...s.p2, on: false }, p3: { ...s.p3, on: false } }, pos);
+  const at = (q) => m.filter((x) => x.y === q).map((x) => `${'ABCD'[x.x]}${x.kind}${x.dashed ? '-' : ''}`).sort().join(' ');
+  assert.equal(at(0), 'Ablank Bblank Cblank Dblank');
+  assert.equal(at(1), 'Abad Bblank- Cblank-');
+  a.p1[1] = 'C'; assert.equal(at.call(null, 1) && sheetMarks({ answers: a }, key, { ...s, p2: { ...s.p2, on: false }, p3: { ...s.p3, on: false } }, pos).filter((x) => x.y === 1).map((x) => `${'ABCD'[x.x]}${x.kind}`).join(), 'Cok');
+}
+console.log('nhiều đáp án đúng: ok');

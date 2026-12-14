@@ -36,6 +36,9 @@ export function validateSettings(s) {
   return errs;
 }
 
+// Các chữ đáp án đúng của một câu Phần I: "B" -> ['B'], "A,B" hay "BA" -> ['A','B'].
+export function p1Letters(k) { return [...new Set(String(k || '').toUpperCase().replace(/[^A-D]/g, ''))].sort(); }
+
 export function round2(x) { return Math.round(x * 100 + 1e-9) / 100; }
 
 export function parseNum(s) {
@@ -61,7 +64,10 @@ export function score(answers, key, s) {
   if (s.p1.on) {
     const per = s.p1.total / s.p1.n;
     for (let i = 0; i < s.p1.n; i++) {
-      const ok = !!answers.p1[i] && answers.p1[i] === (key.p1[i] || '').toUpperCase();
+      // Đáp án có thể gồm nhiều chữ (câu đề sai, ví dụ "AB" hay "ABCD"): tô một ô bất kì trong đó là đúng.
+      // Học sinh tô từ 2 ô trở lên thì máy đọc là '*', không được điểm như mọi câu khác.
+      const a = answers.p1[i] || '';
+      const ok = /^[A-D]$/.test(a) && p1Letters(key.p1[i]).includes(a);
       out.detail.p1.push(ok);
       if (ok) out.p1Correct++;
     }
