@@ -256,7 +256,7 @@ export function findCorners(img, tpl, maxSide = 900) {
           for (const m of tpl.markers) {
             const [px, py] = applyH(H, m.x, m.y);
             const ms = m.s * sheetW;
-            const tol = Math.max(3, ms * 0.6);
+            const tol = Math.max(3, ms * 0.85); // nới cho phiếu hơi cong
             let hit = false;
             for (const i of near(px, py, tol)) {
               const bl = blobs[i];
@@ -334,31 +334,62 @@ export function rectify(img, corners, tpl, width = 1200) {
   return { img: { w: W, h: Hh, data: out }, toPx, scale: W / uSpan };
 }
 
-// Dò lại tâm từng dấu phụ trên ảnh đã nắn; trả về danh sách độ lệch (px).
-function measureMarkers(rimg, tpl, toPx, scale) {
+// Tìm tâm một dấu vuông cỡ s quanh (cx, cy): lấy trọng tâm phần tối trong khung, dời khung theo trọng tâm
+// vài lần để dấu nằm trọn trong khung (dấu lệch xa chỗ đoán thì lần đầu chỉ thấy một phần).
+function findMarker(rimg, cx, cy, s) {
   const { w, h, data } = rimg;
-  const res = [];
-  for (const m of tpl.markers) {
-    const [px, py] = toPx(m.x, m.y);
-    const s = m.s * scale;
-    const R = Math.round(s * 1.3);
-    const x0 = Math.max(0, Math.round(px - R)), x1 = Math.min(w - 1, Math.round(px + R));
-    const y0 = Math.max(0, Math.round(py - R)), y1 = Math.min(h - 1, Math.round(py + R));
+  const R = Math.round(s * 1.3), expect = s * s;
+  let x = cx, y = cy, got = null;
+  for (let it = 0; it < 4; it++) {
+    const x0 = Math.max(0, Math.round(x - R)), x1 = Math.min(w - 1, Math.round(x + R));
+    const y0 = Math.max(0, Math.round(y - R)), y1 = Math.min(h - 1, Math.round(y + R));
+    if (x1 <= x0 || y1 <= y0) return null;
     let mn = 255, mx = 0;
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const v = data[y * w + x]; if (v < mn) mn = v; if (v > mx) mx = v;
+    for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
+      const v = data[yy * w + xx]; if (v < mn) mn = v; if (v > mx) mx = v;
     }
-    if (mx - mn < 60) continue;
+    if (mx - mn < 60) return null;
     const t = (mn + mx) / 2;
     let n = 0, sx = 0, sy = 0;
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      if (data[y * w + x] < t) { n++; sx += x; sy += y; }
+    for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
+      if (data[yy * w + xx] < t) { n++; sx += xx; sy += yy; }
     }
-    const expect = s * s;
-    if (n < expect * 0.4 || n > expect * 2.2) continue;
-    const dx = sx / n - px, dy = sy / n - py;
-    if (Math.hypot(dx, dy) > s * 0.9) continue;
-    res.push({ u: m.x, v: m.y, dx, dy });
+    if (n < expect * 0.15) return null;
+    const nx = sx / n, ny = sy / n;
+    got = { x: nx, y: ny, n };
+    const moved = Math.hypot(nx - x, ny - y);
+    x = nx; y = ny;
+    if (moved < 0.5) break;
+  }
+  if (!got || got.n < expect * 0.4 || got.n > expect * 2.2) return null;
+  return got;
+}
+
+// Dò lại tâm từng dấu phụ trên ảnh đã nắn; trả về danh sách độ lệch (px).
+// Giấy cong hay vênh khi chụp làm các dấu giữa phiếu lệch xa chỗ của nó (có phiếu lệch gần 2 lần cỡ dấu),
+// nên dò dần: trước tiên các dấu lệch ít, rồi đoán chỗ các dấu còn lại theo độ lệch của các dấu đã thấy gần đó.
+function measureMarkers(rimg, tpl, toPx, scale) {
+  const todo = tpl.markers.map((m) => {
+    const [px, py] = toPx(m.x, m.y);
+    return { m, px, py, s: m.s * scale };
+  });
+  const res = [];
+  for (let pass = 0; pass < 8 && todo.length; pass++) {
+    const corr = makeCorrection(res);
+    let added = 0;
+    for (let i = todo.length - 1; i >= 0; i--) {
+      const t = todo[i];
+      const [ex, ey] = corr(t.m.x, t.m.y);
+      const f = findMarker(rimg, t.px + ex, t.py + ey, t.s);
+      if (!f) continue;
+      if (Math.hypot(f.x - t.px - ex, f.y - t.py - ey) > t.s * 0.9) continue;
+      const dx = f.x - t.px, dy = f.y - t.py;
+      if (Math.hypot(dx, dy) > t.s * 3.5) continue;
+      res.push({ u: t.m.x, v: t.m.y, dx, dy });
+      todo.splice(i, 1);
+      added++;
+    }
+    if (!added) break;
   }
   return res;
 }
@@ -647,6 +678,7 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
     return String(k);
   };
 
+  const p3cols = []; // cột thật của từng kí tự Phần III (khi học sinh bỏ trống cột giữa), để khoanh đúng ô
   const ans3 = p3.map((q, i) => {
     let s = '';
     let gapSeen = false, bad = false;
@@ -690,7 +722,8 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
         else if (c === 1 || c === 2) { if (k === 0) ch = ','; else k -= 1; }
         if (!ch) ch = String(k);
       }
-      if (ch && gapSeen) bad = true;
+      // Học sinh bỏ trống một cột giữa các chữ số (tô 1 _ 9 8): vẫn ghép các chữ số theo thứ tự, không báo lỗi.
+      if (ch && gapSeen) gapSeen = false;
       if (!ch && s) gapSeen = true;
       if (ch) used.push(c);
       s += ch;
@@ -741,7 +774,7 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
     if (bad) reasons.push('Cách tô đáp số không hợp lệ');
     // Đã có chữ số mà cột ngay sau vẫn có một ô nhỉnh lên: có thể là chữ số cuối tô nhạt (hay bị loá),
     // cũng có thể là vết tẩy. Không tự thêm, nhưng báo để thầy nhìn.
-    if (s && !bad && !reasons.length && s.length < q.length && !erased.has(used[used.length - 1] + 1) && faintBump(q[s.length].map((b) => b.fill), cal)) {
+    if (s && !bad && !reasons.length && used.length === s.length && used[used.length - 1] + 1 < q.length && !erased.has(used[used.length - 1] + 1) && faintBump(q[used[used.length - 1] + 1].map((b) => b.fill), cal)) {
       reasons.push('Cột sau chữ số cuối có vết nhạt, có thể học sinh tô thêm chữ số');
     }
     // Cả câu đọc ra trống nhưng có cột có một ô nhỉnh hẳn so với cột: có thể học sinh tô rất nhạt
@@ -750,6 +783,7 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
       reasons.push('Có vết tô rất nhạt hoặc vết tẩy');
     }
     if (reasons.length) flags.push({ part: 'p3', q: i, reason: reasons[0] });
+    p3cols[i] = used.length === s.length ? used.slice() : [...s].map((_, c) => c);
     return s;
   });
 
@@ -758,9 +792,11 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
   return {
     sbd: sbdStr, made: madeStr,
     answers: { p1: ans1, p2: ans2, p3: ans3 },
+    p3cols,
     flags,
     quality: { markersFound: meas.length, markersTotal: tpl.markers.length, threshold: T, fillLevel: fillLvl, emptyLevel: emptyLvl },
     rect, // ảnh đã nắn, để cắt hình các câu cần xem lại
+    corr, // độ lệch (px) của các ô so với khuôn, đo từ dấu phụ
     raw: { sbd, made, p1, p2, p3 },
     pos,
   };
@@ -786,7 +822,7 @@ export function scoreRegion(w, h) {
 }
 
 // Vùng (theo toạ độ ảnh đã nắn) bao một câu, để cắt ảnh cho màn hình rà soát.
-export function regionOf(tpl, rect, part, q, item) {
+export function regionOf(tpl, rect, part, q, item, corr = null) {
   const pad = tpl.bubbleR * 2.2;
   let us = [], vs = [];
   if (part === 'p1') { us = tpl.p1[q].x; vs = [tpl.p1[q].y]; }
@@ -800,7 +836,9 @@ export function regionOf(tpl, rect, part, q, item) {
   const v0 = Math.min(...vs) - pad * (part === 'made' || part === 'sbd' ? 4 : part === 'p2' ? 2.6 : 1), v1 = Math.max(...vs) + pad;
   const [x0, y0] = rect.toPx(u0, v0 * 1);
   const [x1, y1] = rect.toPx(u1, v1);
-  return { x: Math.max(0, Math.round(x0)), y: Math.max(0, Math.round(y0)), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
+  // Giấy cong: dời khung theo độ lệch đo được ở giữa câu, để ảnh cắt đúng hàng của câu đó.
+  const [cx, cy] = corr ? corr((Math.min(...us) + Math.max(...us)) / 2, (Math.min(...vs) + Math.max(...vs)) / 2) : [0, 0];
+  return { x: Math.max(0, Math.round(x0 + cx)), y: Math.max(0, Math.round(y0 + cy)), w: Math.round(x1 - x0), h: Math.round(y1 - y0) };
 }
 
 // Toàn bộ quy trình cho một ảnh xám.
@@ -814,9 +852,14 @@ export function processImage(img, tpl, counts) {
 }
 
 // Tâm các ô trên ảnh phiếu đã nắn rộng w, cao h (theo khuôn phiếu), để vẽ khoanh lên ảnh đã lưu.
-export function bubbleCenters(tpl, w, h, n = { p1: 40, p2: 8, p3: 6 }) {
+// corr (nếu có) là độ lệch đo từ dấu phụ trên chính ảnh này (xem sheetCorrection), để vòng khoanh khớp ô
+// cả khi giấy cong.
+export function bubbleCenters(tpl, w, h, n = { p1: 40, p2: 8, p3: 6 }, corr = null) {
   const span = 1 + 2 * MARGIN;
-  const P = (u, v) => [(u + MARGIN) / span * w, (v + MARGIN) / span * h];
+  const P = (u, v) => {
+    const [dx, dy] = corr ? corr(u, v) : [0, 0];
+    return [(u + MARGIN) / span * w + dx, (v + MARGIN) / span * h + dy];
+  };
   return {
     r: tpl.bubbleR * w / span,
     p1: tpl.p1.slice(0, n.p1).map((q) => q.x.map((x) => P(x, q.y))),
@@ -827,4 +870,11 @@ export function bubbleCenters(tpl, w, h, n = { p1: 40, p2: 8, p3: 6 }) {
       digits: q.x.map((x) => q.digitsY.map((y) => P(x, y))),
     })),
   };
+}
+
+// Độ lệch các ô trên ảnh phiếu đã nắn (ảnh đã lưu), đo lại từ các dấu phụ. Trả về hàm (u, v) -> [dx, dy] px.
+export function sheetCorrection(tpl, img) {
+  const span = 1 + 2 * MARGIN;
+  const toPx = (u, v) => [(u + MARGIN) / span * img.w, (v + MARGIN) / span * img.h];
+  return makeCorrection(measureMarkers(img, tpl, toPx, img.w / span));
 }

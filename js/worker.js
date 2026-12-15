@@ -43,19 +43,19 @@ self.onmessage = (e) => {
       const want = [{ part: 'made' }, { part: 'sbd' }, ...res.flags.filter((f) => f.part !== 'photo')];
       for (const f of want) {
         const k = keyOf(f);
-        if (!regions[k]) regions[k] = regionOf(tpl, res.rect, f.part, f.q, f.part === 'p2' ? null : f.item);
+        if (!regions[k]) regions[k] = regionOf(tpl, res.rect, f.part, f.q, f.part === 'p2' ? null : f.item, res.corr);
       }
       // Vùng cho mọi câu, để thầy có thể bấm sửa bất kỳ câu nào sau này.
       for (const p of ['p1', 'p2', 'p3']) for (let i = 0; i < ALL[p]; i++) {
         const k = keyOf({ part: p, q: i });
-        if (!regions[k]) regions[k] = regionOf(tpl, res.rect, p, i, null);
+        if (!regions[k]) regions[k] = regionOf(tpl, res.rect, p, i, null, res.corr);
       }
       const rect = res.rect.img;
       const sharp = sharpness(rect);
       if (sharp < BLUR) res.flags.unshift({ part: 'photo', reason: 'Ảnh mờ, nên chụp lại' });
       self.postMessage({
         id: m.id, type: 'process', ok: true,
-        sbd: res.sbd, made: res.made, answers: res.answers, flags: res.flags, quality: res.quality,
+        sbd: res.sbd, made: res.made, answers: res.answers, p3cols: res.p3cols, flags: res.flags, quality: res.quality,
         cornerScore: found.score, regions, sharp,
         rect: { w: rect.w, h: rect.h, data: rect.data },
       }, [rect.data.buffer]);

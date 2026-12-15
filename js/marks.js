@@ -19,7 +19,12 @@ function p3Cell(ch, c, pos) {
   return /\d/.test(ch) ? pos.digits[c][+ch] : null;
 }
 const p3Chars = (str) => [...String(str || '').trim().replace('.', ',')].slice(0, 4);
-export function p3Cells(str, pos) { return p3Chars(str).map((ch, c) => p3Cell(ch, c, pos)).filter(Boolean); }
+// cols: cột thật của từng kí tự (học sinh bỏ trống cột giữa, như 1 _ 9 8); không có thì các kí tự nằm liền từ cột đầu.
+export function p3Cells(str, pos, cols = null) {
+  const ch = p3Chars(str);
+  const cs = cols && cols.length === ch.length ? cols : ch.map((_, c) => c);
+  return ch.map((x, k) => p3Cell(x, cs[k], pos)).filter(Boolean);
+}
 
 export function sheetMarks(x, key, settings, pos) {
   const marks = [];
@@ -48,11 +53,14 @@ export function sheetMarks(x, key, settings, pos) {
   pos.p3.forEach((q, i) => {
     const a = x.answers.p3[i] || '', k = key.p3[i];
     if (k == null || k === '') return;
+    const cols = x.p3cols && x.read && x.read.p3 && x.read.p3[i] === a ? x.p3cols[i] : null;
     if (!a) p3Cells(k, q).forEach((p) => add(p, 'blank'));
-    else if (sc.detail.p3[i]) p3Cells(a, q).forEach((p) => add(p, 'ok'));
+    else if (sc.detail.p3[i]) p3Cells(a, q, cols).forEach((p) => add(p, 'ok'));
     else {
       // So từng cột: kí tự tô đúng vòng xanh, tô sai vòng đỏ, cột tô sai hoặc bỏ trống thì vòng vàng ở ô đáp án.
-      const ac = p3Chars(a), kc = p3Chars(k);
+      const a0 = p3Chars(a), kc = p3Chars(k), ac = [];
+      const cs = cols && cols.length === a0.length ? cols : a0.map((_, c) => c);
+      a0.forEach((ch, j) => { if (cs[j] < 4) ac[cs[j]] = ch; });
       for (let c = 0; c < 4; c++) {
         if (ac[c] && ac[c] === kc[c]) { add(p3Cell(ac[c], c, q), 'ok'); continue; }
         if (ac[c]) add(p3Cell(ac[c], c, q), 'bad');

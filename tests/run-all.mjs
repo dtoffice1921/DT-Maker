@@ -3,3 +3,4 @@
 await import('./keys.test.mjs');
 await import('./scoring.test.mjs');
 await import('./version.test.mjs');
+await import('./bend.test.mjs');

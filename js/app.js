@@ -6,7 +6,7 @@ import { parseQrText, parseKeySheet, checkKeys, keyToString, normP3, padKey, key
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera, dropKept, hasKept } from './camera.js';
-import { nameRegion, bubbleCenters, scoreRegion } from './omr.js';
+import { nameRegion, bubbleCenters, scoreRegion, sheetCorrection } from './omr.js';
 import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
 import TEMPLATE from './template.js';
 
@@ -616,6 +616,7 @@ async function handleFrame(e, frame, ui, label) {
   const x = {
     id: uid(), examId: e.id, time: Date.now(), label: label || '',
     sbd: r.sbd, made: r.made, answers: r.answers, read: structuredClone(r.answers), readMade: r.made, readSbd: r.sbd,
+    p3cols: r.p3cols,
     flags: r.flags, regions: r.regions, sharp: r.sharp, img, reviewed: false,
   };
   applyScore(x, e);
@@ -793,8 +794,9 @@ async function rereadAll(e, onProgress) {
     }
     if (x.made === x.readMade) x.made = r.made; else edited.add('made');
     if (x.sbd === x.readSbd) x.sbd = r.sbd; else edited.add('sbd');
-    x.read = r.answers; x.readMade = r.made; x.readSbd = r.sbd;
-    // Ảnh lưu đã nắn sẵn nên giữ vùng ảnh cũ và lời báo ảnh mờ cũ; bỏ lời báo ở chỗ thầy đã sửa.
+    x.read = r.answers; x.readMade = r.made; x.readSbd = r.sbd; x.p3cols = r.p3cols;
+    // Vùng ảnh từng câu đo lại (đã tính độ cong của giấy). Giữ lời báo ảnh mờ cũ; bỏ lời báo ở chỗ thầy đã sửa.
+    if (r.regions) x.regions = { ...x.regions, ...r.regions };
     const fk = (f) => (f.q == null ? f.part : `${f.part}:${f.q}`);
     const seen = new Set(x.flags.map(fk));
     const fresh = r.flags.filter((f) => f.part !== 'photo' && !edited.has(fk(f)));
@@ -1012,7 +1014,16 @@ async function sheetPage(id, app) {
     const cv = h('canvas', { class: 'sheetimg' });
     cv.width = bmp.width; cv.height = bmp.height;
     const key = e.keys[x.made];
-    const pos = bubbleCenters(TEMPLATE, bmp.width, bmp.height, n);
+    // Đo lại các dấu phụ trên ảnh đã lưu để vòng khoanh khớp ô cả khi giấy cong.
+    let corr = null;
+    try {
+      const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d');
+      g.drawImage(bmp, 0, 0);
+      const d = g.getImageData(0, 0, bmp.width, bmp.height).data, gray = new Uint8Array(bmp.width * bmp.height);
+      for (let i = 0, j = 0; j < gray.length; i += 4, j++) gray[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+      corr = sheetCorrection(TEMPLATE, { w: bmp.width, h: bmp.height, data: gray });
+    } catch {}
+    const pos = bubbleCenters(TEMPLATE, bmp.width, bmp.height, n, corr);
     let showMarks = true;
     const paint = () => {
       const ctx = cv.getContext('2d');

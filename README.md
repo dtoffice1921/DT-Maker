@@ -24,9 +24,10 @@ Mọi thứ chạy trên máy: ảnh phiếu, bài làm và điểm chỉ lưu t
 Lõi nhận diện viết bằng JavaScript thuần, nằm trong `js/omr.js`:
 
 1. Tìm 4 dấu góc rồi nắn phẳng ảnh. Phiếu cầm ngược cũng đọc được.
-2. Dùng 31 ô vuông đen trên phiếu để chỉnh lệch cục bộ khi giấy cong.
+2. Dùng 31 ô vuông đen trên phiếu để chỉnh lệch cục bộ khi giấy cong. Các dấu được dò dần từ chỗ lệch ít tới chỗ lệch nhiều, nên phiếu cong tới gần một hàng ô vẫn đọc đúng; vòng khoanh trên ảnh cả phiếu và ảnh cắt từng câu cũng theo độ lệch đó.
 3. Với mỗi ô tròn, tìm chỗ đậm nhất quanh tâm ô (bắt được vết tô lệch) và so với độ sáng nền giấy ngay cạnh ô (bắt được vết tô nhạt khi ánh sáng không đều).
-4. Tính ngưỡng riêng cho từng phiếu. Chỗ nào nằm giữa "chắc chắn tô" và "chắc chắn trống" thì đánh dấu cần xem lại.
+4. Phần III: học sinh bỏ trống một cột giữa các chữ số (tô 1, trống, 9, 8) thì máy ghép thành 198, không báo lỗi.
+5. Tính ngưỡng riêng cho từng phiếu. Chỗ nào nằm giữa "chắc chắn tô" và "chắc chắn trống" thì đánh dấu cần xem lại.
 
 Máy luôn đọc đủ mọi câu trên phiếu, nên đổi số câu trong Cấu hình thì điểm được tính lại mà không phải chụp lại.
 
