@@ -3,7 +3,7 @@
 Cách dùng:
     python3 tools/synth.py <phieu-trang.pdf> <thu-muc-ra> [so-phieu]
 
-Đọc phiếu trắng (PDF), tô ngẫu nhiên các ô theo toạ độ trong js/template.js, rồi làm méo ảnh như
+Đọc phiếu trắng (PDF), tô ngẫu nhiên các ô theo toạ độ trong js/phieu/tnmaker2025/template.js, rồi làm méo ảnh như
 khi chụp bằng điện thoại: nghiêng, phối cảnh, mờ, ánh sáng không đều, nhiễu, nén JPEG, nền bàn tối.
 Một số ô được tô lệch tâm, tô nhạt hoặc có vết tẩy để thử đúng các lỗi đã thấy ở TNMaker.
 
@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def load_template():
-    src = open(os.path.join(ROOT, 'js', 'template.js'), encoding='utf-8').read()
+    src = open(os.path.join(ROOT, 'js', 'phieu', 'tnmaker2025', 'template.js'), encoding='utf-8').read()
     return json.loads(re.search(r'export default (\{.*\});', src, re.S).group(1))
 
 

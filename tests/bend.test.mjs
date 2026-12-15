@@ -1,8 +1,8 @@
 // Phiếu cong (giấy vênh khi chụp): vẽ một phiếu giả theo khuôn, tô vài ô, uốn cong ảnh như phiếu mã 1219
 // (giữa mép trên võng xuống, mép trái hõm vào khoảng nửa tới một hàng ô), rồi đọc lại.
 import assert from 'node:assert/strict';
-import tpl from '../js/template.js';
-import { processImage } from '../js/omr.js';
+import tpl from '../js/phieu/tnmaker2025/template.js';
+import { processImage } from '../js/phieu/tnmaker2025/omr.js';
 import { sheetMarks } from '../js/marks.js';
 
 const W = 1100, H = Math.round(W / tpl.aspect), PAD = 60;

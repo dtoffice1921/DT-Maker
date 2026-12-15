@@ -2,6 +2,14 @@
 // Chạy: node tools/bump-version.mjs            -> lấy ngày hôm nay và số thứ tự kế tiếp
 //       node tools/bump-version.mjs 2027-01-05-1
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+
+// Trước khi lên bản mới: kiểm thử nhanh và đọc lại cả bộ phiếu kiểm tra (ảnh phiếu thật).
+// Chỉ cần một câu khác kết quả đã khoá là dừng, không đặt số phiên bản mới.
+for (const cmd of [['tests/run-all.mjs'], ['tools/kiem-tra-phieu.mjs']]) {
+  const r = spawnSync(process.execPath, cmd, { stdio: 'inherit' });
+  if (r.status !== 0) { console.error(`\nDỪNG: ${cmd[0]} không đạt, không lên bản mới.`); process.exit(1); }
+}
 const cur = /VERSION = '([^']+)'/.exec(fs.readFileSync('js/version.js', 'utf8'))[1];
 let next = process.argv[2];
 if (!next) {

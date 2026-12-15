@@ -21,7 +21,7 @@ Mọi thứ chạy trên máy: ảnh phiếu, bài làm và điểm chỉ lưu t
 
 ## Cách nhận diện
 
-Lõi nhận diện viết bằng JavaScript thuần, nằm trong `js/omr.js`:
+Lõi nhận diện phiếu TNMaker viết bằng JavaScript thuần, nằm trong `js/phieu/tnmaker2025/omr.js`:
 
 1. Tìm 4 dấu góc rồi nắn phẳng ảnh. Phiếu cầm ngược cũng đọc được.
 2. Dùng 31 ô vuông đen trên phiếu để chỉnh lệch cục bộ khi giấy cong. Các dấu được dò dần từ chỗ lệch ít tới chỗ lệch nhiều, nên phiếu cong tới gần một hàng ô vẫn đọc đúng; vòng khoanh trên ảnh cả phiếu và ảnh cắt từng câu cũng theo độ lệch đó.
@@ -31,7 +31,17 @@ Lõi nhận diện viết bằng JavaScript thuần, nằm trong `js/omr.js`:
 
 Máy luôn đọc đủ mọi câu trên phiếu, nên đổi số câu trong Cấu hình thì điểm được tính lại mà không phải chụp lại.
 
-Vị trí các ô trong `js/template.js` được đo từ phiếu trắng bằng `tools/make_template.py`.
+Vị trí các ô trong `js/phieu/tnmaker2025/template.js` được đo từ phiếu trắng bằng `tools/make_template.py`.
+
+## Loại phiếu và bộ phiếu kiểm tra
+
+Mỗi loại phiếu có thư mục riêng trong `js/phieu/`, gồm khuôn phiếu và bộ đọc riêng; `js/phieu/index.js` liệt kê các loại phiếu. Mỗi bài kiểm tra ghi loại phiếu của nó (bài cũ chưa ghi là phiếu TNMaker). Sửa hay thêm loại phiếu này không đụng tới mã đọc của loại phiếu kia.
+
+- **Phiếu TNMaker (`js/phieu/tnmaker2025/`) đã khoá** theo bản 2026-12-15-25. `tests/khoa-phieu.test.mjs` báo lỗi nếu bất kỳ tệp nào trong thư mục này bị sửa, thêm hay bớt.
+- **Thêm loại phiếu mới:** tạo thư mục mới theo mẫu `tnmaker2025/index.js` (id, name, LIMITS, detect, read, printDiff, nameRegion, scoreRegion, bubbleCenters, sheetCorrection), chép những hàm cần dùng vào thư mục đó (không import từ thư mục phiếu khác), thêm vào `FORMS`, rồi thêm ảnh phiếu thật của loại đó vào bộ phiếu kiểm tra.
+- **Bộ phiếu kiểm tra:** ảnh phiếu thật đã chấm đúng cùng kết quả đọc đã khoá. Ảnh có tên học sinh nên để ngoài kho mã này (mặc định `/mnt/project-files/kiem-tra-phieu`, hoặc biến `DTM_BO_KIEM_TRA`). `node tools/kiem-tra-phieu.mjs` đọc lại từng ảnh đúng theo đường đi của trang (js/worker.js, vòng khoanh, ô Điểm) và so với kết quả đã khoá; một câu khác là không đạt.
+- **Phát hành:** `npm run phat-hanh` (tools/bump-version.mjs) chạy kiểm thử và bộ phiếu kiểm tra trước, không đạt thì không lên số phiên bản. Bật thêm chốt trước khi đẩy lên GitHub: `git config core.hooksPath .githooks`.
+- **Thêm ảnh gốc:** ở thẻ Kết quả bấm **Xuất bộ kiểm tra**, máy tải về một tệp PDF có đúng ảnh phiếu đã lưu (không nén lại) và kết quả máy đọc. Đưa vào bộ: `python3 -I tools/nhap_bo_kiem_tra.py <tệp.pdf> <tên-ngắn>` rồi `node tools/kiem-tra-phieu.mjs --ghi` (chỉ ghi kết quả cho ảnh mới, không ghi đè ảnh cũ).
 
 ## Chạy thử trên máy tính
 

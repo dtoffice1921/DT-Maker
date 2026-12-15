@@ -24,11 +24,11 @@ export function maxScore(s) {
   return round2((s.p1.on ? s.p1.total : 0) + (s.p2.on ? s.p2.n * s.p2.pts[3] : 0) + (s.p3.on ? s.p3.total : 0));
 }
 
-export function validateSettings(s) {
+export function validateSettings(s, limits = LIMITS) {
   const errs = [];
   for (const p of ['p1', 'p2', 'p3']) {
     const n = s[p].n;
-    if (!Number.isInteger(n) || n < 1 || n > LIMITS[p]) errs.push(`Phần ${p[1]}: số câu phải từ 1 đến ${LIMITS[p]}`);
+    if (!Number.isInteger(n) || n < 1 || n > limits[p]) errs.push(`Phần ${p[1]}: số câu phải từ 1 đến ${limits[p]}`);
   }
   if (!(s.p1.total >= 0)) errs.push('Phần 1: tổng điểm không hợp lệ');
   if (!(s.p3.total >= 0)) errs.push('Phần 3: tổng điểm không hợp lệ');

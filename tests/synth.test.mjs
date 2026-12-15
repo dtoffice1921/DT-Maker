@@ -2,8 +2,8 @@
 // Cách dùng: node tests/synth.test.mjs <thu-muc-anh-gia-lap>
 import fs from 'node:fs';
 import path from 'node:path';
-import tpl from '../js/template.js';
-import { processImage } from '../js/omr.js';
+import tpl from '../js/phieu/tnmaker2025/template.js';
+import { processImage } from '../js/phieu/tnmaker2025/omr.js';
 
 const dir = process.argv[2];
 if (!dir) { console.error('Thiếu thư mục ảnh giả lập'); process.exit(2); }

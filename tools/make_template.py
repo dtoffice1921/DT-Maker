@@ -1,6 +1,6 @@
-"""Đo vị trí mọi ô tô trên phiếu trắng TNMaker (Phiếu TLTN 2025 mã đề 4 số) và ghi ra js/template.js.
+"""Đo vị trí mọi ô tô trên phiếu trắng TNMaker (Phiếu TLTN 2025 mã đề 4 số) và ghi ra js/phieu/tnmaker2025/template.js.
 
-Cách dùng:  python3 tools/make_template.py <phieu-trang.pdf> js/template.js
+Cách dùng:  python3 tools/make_template.py <phieu-trang.pdf> js/phieu/tnmaker2025/template.js
 Cần: pymupdf, opencv-python, numpy.
 
 Toạ độ được chuẩn hoá: tâm dấu góc trên trái là (0, 0), tâm dấu góc dưới phải là (1, 1).

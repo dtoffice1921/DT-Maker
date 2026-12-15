@@ -1,8 +1,9 @@
 // Camera điện thoại: xem trước, tìm 4 dấu góc liên tục và tự chụp khi phiếu đứng yên.
-import { printDiff } from './omr.js';
+import { formById } from './phieu/index.js';
 
 export class SheetCamera {
-  constructor(video, overlay, worker, { onCapture, onHint }) {
+  constructor(video, overlay, worker, { form, onCapture, onHint }) {
+    this.form = formById(form);
     this.video = video;
     this.overlay = overlay;
     this.worker = worker;
@@ -80,7 +81,7 @@ export class SheetCamera {
       const s = 640 / Math.max(vw, vh);
       const w = Math.round(vw * s), h = Math.round(vh * s);
       const data = this.grayOf(this.small, w, h);
-      const r = await this.ask({ type: 'detect', w, h, data }, [data.buffer]);
+      const r = await this.ask({ type: 'detect', form: this.form.id, w, h, data }, [data.buffer]);
       if (!this.running) break;
       if (this.busy || Date.now() < this.pauseUntil) continue;
       this.draw(r.found ? r.found.corners : null, w, h);
@@ -99,7 +100,7 @@ export class SheetCamera {
       if (!this.armed) {
         // Rút phiếu khỏi chồng thì phiếu bên dưới hiện ra ngay chỗ cũ: nhận ra phiếu mới nhờ dấu vân
         // (vết tô, họ tên) khác phiếu vừa chấm, không cần đưa phiếu ra khỏi khung.
-        if (printDiff(r.print, this.lastPrint) > 0.035) this.newFrames++; else this.newFrames = 0;
+        if (this.form.printDiff(r.print, this.lastPrint) > 0.035) this.newFrames++; else this.newFrames = 0;
         if (this.newFrames >= 2) { this.armed = true; this.newFrames = 0; this.history = []; }
         else { this.onHint('Đã chấm phiếu này. Lấy phiếu ra, đặt phiếu tiếp theo vào'); continue; }
       }

@@ -1,14 +1,14 @@
 // Giao diện DT Maker.
 import { VERSION } from './version.js';
 import { exams, sheets, uid, persist } from './store.js';
-import { defaultSettings, validateSettings, maxScore, counts, score, fmt, LIMITS } from './scoring.js';
+import { defaultSettings, validateSettings, maxScore, counts, score, fmt } from './scoring.js';
 import { parseQrText, parseKeySheet, checkKeys, keyToString, normP3, padKey, keyDiff, normKeyP1, showKeyP1 } from './keys.js';
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera, dropKept, hasKept } from './camera.js';
-import { nameRegion, bubbleCenters, scoreRegion, sheetCorrection } from './omr.js';
+import { formOf, DEFAULT_FORM } from './phieu/index.js';
+import { exportTestSet } from './bokiemtra.js';
 import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
-import TEMPLATE from './template.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const root = $('#app');
@@ -175,7 +175,7 @@ async function homePage(app) {
 }
 
 async function newExam() {
-  const e = { id: uid(), name: 'Bài kiểm tra ' + new Date().toLocaleDateString('vi-VN'), created: Date.now(), settings: defaultSettings(), keys: {}, count: 0 };
+  const e = { id: uid(), name: 'Bài kiểm tra ' + new Date().toLocaleDateString('vi-VN'), created: Date.now(), form: DEFAULT_FORM, settings: defaultSettings(), keys: {}, count: 0 };
   await exams.put(e);
   location.hash = `#/exam/${e.id}/caidat`;
 }
@@ -213,25 +213,26 @@ function settingsTab(e, body) {
     maxEl.textContent = fmt(maxScore(s));
     per1.textContent = s.p1.n ? `mỗi câu ${fmt(s.p1.total / s.p1.n)} điểm` : '';
     per3.textContent = s.p3.n ? `mỗi câu ${fmt(s.p3.total / s.p3.n)} điểm` : '';
-    const errs = validateSettings(s);
+    const errs = validateSettings(s, formOf(e).LIMITS);
     errEl.textContent = errs.join('. ');
   }
   put(body, 
     h('label', { class: 'field' }, 'Tên bài', h('input', { value: e.name, oninput: (ev) => { e.name = ev.target.value; } })),
+    h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Loại phiếu: ', h('b', {}, formOf(e).name))),
     h('div', { class: 'part' },
       h('div', { class: 'row' }, h('b', {}, 'Phần 1 (A, B, C, D)'), sw(s.p1.on, (v) => { s.p1.on = v; })),
       h('div', { class: 'grid2' },
-        h('label', {}, `Số câu (tối đa ${LIMITS.p1})`, num(s.p1.n, (v) => { s.p1.n = Math.round(v); }, 1, 1, LIMITS.p1)),
+        h('label', {}, `Số câu (tối đa ${formOf(e).LIMITS.p1})`, num(s.p1.n, (v) => { s.p1.n = Math.round(v); }, 1, 1, formOf(e).LIMITS.p1)),
         h('label', {}, 'Tổng điểm', num(s.p1.total, (v) => { s.p1.total = v; }, 0.25))),
       per1),
     h('div', { class: 'part' },
       h('div', { class: 'row' }, h('b', {}, 'Phần 2 (Đúng/Sai)'), sw(s.p2.on, (v) => { s.p2.on = v; })),
-      h('label', {}, `Số câu (tối đa ${LIMITS.p2})`, num(s.p2.n, (v) => { s.p2.n = Math.round(v); }, 1, 1, LIMITS.p2)),
+      h('label', {}, `Số câu (tối đa ${formOf(e).LIMITS.p2})`, num(s.p2.n, (v) => { s.p2.n = Math.round(v); }, 1, 1, formOf(e).LIMITS.p2)),
       h('div', { class: 'grid4' }, [0, 1, 2, 3].map((i) => h('label', {}, `Đúng ${i + 1} ý`, num(s.p2.pts[i], (v) => { s.p2.pts[i] = v; }, 0.05))))),
     h('div', { class: 'part' },
       h('div', { class: 'row' }, h('b', {}, 'Phần 3 (Trả lời ngắn)'), sw(s.p3.on, (v) => { s.p3.on = v; })),
       h('div', { class: 'grid2' },
-        h('label', {}, `Số câu (tối đa ${LIMITS.p3})`, num(s.p3.n, (v) => { s.p3.n = Math.round(v); }, 1, 1, LIMITS.p3)),
+        h('label', {}, `Số câu (tối đa ${formOf(e).LIMITS.p3})`, num(s.p3.n, (v) => { s.p3.n = Math.round(v); }, 1, 1, formOf(e).LIMITS.p3)),
         h('label', {}, 'Tổng điểm', num(s.p3.total, (v) => { s.p3.total = v; }, 0.25))),
       per3,
       h('label', { class: 'row' }, 'So đáp số theo giá trị số (2,5 = 2,50)', h('input', { type: 'checkbox', class: 'switch', checked: s.p3Compare === 'number', onchange: (ev) => { s.p3Compare = ev.target.checked ? 'number' : 'text'; } }))),
@@ -239,7 +240,7 @@ function settingsTab(e, body) {
     errEl,
     h('div', { class: 'actions two' },
       h('button', { class: 'primary', onclick: async () => {
-        if (validateSettings(s).length) return toast('Cấu hình chưa hợp lệ');
+        if (validateSettings(s, formOf(e).LIMITS).length) return toast('Cấu hình chưa hợp lệ');
         e.settings = s;
         await exams.put(e);
         await rescoreAll(e);
@@ -537,6 +538,7 @@ function gradeTab(e, body) {
   } });
   const openCam = async () => {
     camera = new SheetCamera(video, overlay, worker, {
+      form: formOf(e).id,
       onHint: (t) => { hint.textContent = t; },
       onCapture: (frame) => handleFrame(e, frame, ui),
     });
@@ -604,7 +606,7 @@ const TIPS = {
 };
 
 async function handleFrame(e, frame, ui, label) {
-  const r = await ask({ type: 'process', w: frame.w, h: frame.h, data: frame.data, corners: frame.corners || null }, [frame.data.buffer]);
+  const r = await ask({ type: 'process', form: formOf(e).id, w: frame.w, h: frame.h, data: frame.data, corners: frame.corners || null }, [frame.data.buffer]);
   if (!r.ok) {
     if (!frame.final) return 'retry';
     if (ui.mode === 'file') { ui.errs = (ui.errs || 0) + 1; toast(`${label}: ${r.error}. ${TIPS[r.code] || ''}`, 5000); return 'error'; }
@@ -731,12 +733,22 @@ async function resultsTab(e, body) {
         toast(`Đã đọc lại ${r.done} phiếu, ${r.changed} phiếu có thay đổi` + (r.failed ? `, ${r.failed} phiếu không đọc lại được` : ''), 4000);
         body.innerHTML = ''; resultsTab(e, body);
       } }, 'Đọc lại phiếu')) : null,
+    list.length ? h('div', { class: 'row' },
+      h('span', { class: 'muted' }, 'Tải về một tệp PDF có ảnh gốc các phiếu đã lưu và kết quả máy đọc, để gửi cho Claude đưa vào bộ phiếu kiểm tra.'),
+      h('button', { onclick: async (ev) => {
+        const btn = ev.currentTarget; btn.disabled = true; btn.textContent = 'Đang tạo tệp…';
+        try {
+          const r = await exportTestSet(e, list);
+          toast(`Đã tạo tệp PDF ${r.pages} phiếu` + (r.missing ? `, ${r.missing} phiếu mất ảnh nên không có trong tệp` : ''), 4000);
+        } catch (err) { toast('Không tạo được tệp: ' + (err.message || err), 5000); }
+        btn.disabled = false; btn.textContent = 'Xuất bộ kiểm tra';
+      } }, 'Xuất bộ kiểm tra')) : null,
     Object.values(seen).some((v) => v > 1) ? h('div', { class: 'warn' }, 'Có số báo danh bị trùng. Có thể một phiếu được chụp hai lần, hoặc học sinh tô nhầm số báo danh.') : null,
     list.length ? h('table', { class: 'results' },
       h('thead', {}, h('tr', {}, ['#', 'Họ tên (ảnh)', 'Mã đề', 'Điểm', ''].map((t) => h('th', {}, t)))),
       h('tbody', {}, list.map((x, i) => h('tr', { class: x.status, onclick: () => { location.hash = `#/sheet/${x.id}`; } },
         h('td', {}, i + 1),
-        h('td', { class: 'name' }, nameCanvas(x)),
+        h('td', { class: 'name' }, nameCanvas(x, false, formOf(e))),
         h('td', {}, x.made),
         h('td', { class: 'pts' }, h('b', {}, x.score ? fmt(x.score.total) : '?'),
           x.score ? h('div', { class: 'muted small' }, `${fmt(x.score.p1)} · ${fmt(x.score.p2)} · ${fmt(x.score.p3)}`) : null),
@@ -747,7 +759,7 @@ async function resultsTab(e, body) {
 // Ảnh khung họ tên học sinh viết tay trên phiếu, để thầy nhìn tên mà vào điểm (học sinh không cần tô SBD).
 // Vẽ lần lượt từng ảnh tên (không mở cùng lúc ảnh của cả lớp, iPhone dễ hết bộ nhớ và bỏ trắng).
 let nameQueue = Promise.resolve();
-function nameCanvas(x, wide = false) {
+function nameCanvas(x, wide, form) {
   const c = h('canvas', { class: wide ? 'nameimg wide' : 'nameimg' });
   const lost = () => c.replaceWith(h('div', { class: (wide ? 'nameimg wide' : 'nameimg') + ' lost' }, 'Mất ảnh phiếu, thầy chụp lại phiếu này'));
   if (!x.img) { setTimeout(lost); return c; }
@@ -762,7 +774,7 @@ function nameCanvas(x, wide = false) {
       if (y && y.img) { try { bmp = await createImageBitmap(y.img); x.img = y.img; } catch {} }
     }
     if (!bmp) { lost(); return; }
-    const r = nameRegion(bmp.width, bmp.height);
+    const r = form.nameRegion(bmp.width, bmp.height);
     const sc = Math.min(2, 640 / r.w);
     c.width = Math.round(r.w * sc); c.height = Math.round(r.h * sc);
     c.getContext('2d').drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
@@ -782,7 +794,7 @@ async function rereadAll(e, onProgress) {
     let r;
     try {
       const g = await blobToGray(x.img);
-      r = await ask({ type: 'process', w: g.w, h: g.h, data: g.data }, [g.data.buffer]);
+      r = await ask({ type: 'process', form: formOf(e).id, w: g.w, h: g.h, data: g.data }, [g.data.buffer]);
     } catch (err) { r = { ok: false }; }
     if (!r.ok) { failed++; continue; }
     const before = JSON.stringify([x.answers, x.made, x.sbd]);
@@ -935,7 +947,7 @@ async function sheetPage(id, app) {
     const key = e.keys[x.made];
     if (!bmp) put(head, h('div', { class: 'warn' }, 'Ảnh của phiếu này bị lỗi khi lưu nên không xem được. Điểm và các câu trả lời vẫn còn. Muốn có lại ảnh, thầy chụp lại phiếu này. Nếu máy hỏi thì bấm "Lưu đè lần này"; nếu máy lưu thành dòng mới thì xoá phiếu này bằng nút Xoá phiếu ở cuối trang.'));
     put(head, h('div', { class: `result ${x.status}` },
-      nameCanvas(x, true),
+      nameCanvas(x, true, formOf(e)),
       h('div', {}, h('span', {}, 'SBD ', h('b', {}, x.sbd)), h('span', {}, 'Mã đề ', h('b', {}, x.made))),
       h('div', { class: 'score' }, x.score ? fmt(x.score.total) : '?'),
       h('div', { class: 'st' }, statusText(x)),
@@ -1021,15 +1033,15 @@ async function sheetPage(id, app) {
       g.drawImage(bmp, 0, 0);
       const d = g.getImageData(0, 0, bmp.width, bmp.height).data, gray = new Uint8Array(bmp.width * bmp.height);
       for (let i = 0, j = 0; j < gray.length; i += 4, j++) gray[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
-      corr = sheetCorrection(TEMPLATE, { w: bmp.width, h: bmp.height, data: gray });
+      corr = formOf(e).sheetCorrection({ w: bmp.width, h: bmp.height, data: gray });
     } catch {}
-    const pos = bubbleCenters(TEMPLATE, bmp.width, bmp.height, n, corr);
+    const pos = formOf(e).bubbleCenters(bmp.width, bmp.height, n, corr);
     let showMarks = true;
     const paint = () => {
       const ctx = cv.getContext('2d');
       ctx.drawImage(bmp, 0, 0);
       if (showMarks && key) drawMarks(ctx, sheetMarks(x, key, s, pos), pos.r);
-      if (showMarks && x.score) drawScore(ctx, fmt(x.score.total), scoreRegion(bmp.width, bmp.height));
+      if (showMarks && x.score) drawScore(ctx, fmt(x.score.total), formOf(e).scoreRegion(bmp.width, bmp.height));
     };
     paint();
     const wrap = h('div', { class: 'sheetwrap' }, cv);

@@ -1,0 +1,13 @@
+{
+ "ghiChu": {
+  "tnmaker2025": "khoá theo bản 2026-12-15-25, thầy xác nhận đọc đúng ngày 15/12/2026"
+ },
+ "phieu": {
+  "tnmaker2025": {
+   "doc-phieu.js": "2946ab35303ef0230c13dc273766e435a5c2ae4d50a2c555e6ac4113d93fac15",
+   "index.js": "71c45ebd1c5d27b0c21a720639c9b54777226d5606998a77545b27a599e1ec6b",
+   "omr.js": "56151b45f4aa3ee191ce3f3351672f02efc4b9d0098b876fca0eb9a87e47ee84",
+   "template.js": "00c5d9e4647d2c7a43cf02c5fcfc372e62b4095a0ac72ae7bc477feec0ca68c3"
+  }
+ }
+}

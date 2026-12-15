@@ -1,1 +1,1 @@
-{"type":"module","private":true,"name":"dt-maker","scripts":{"test":"node tests/run-all.mjs"}}
+{"type":"module","private":true,"name":"dt-maker","scripts":{"test":"node tests/run-all.mjs","kiem-tra":"node tests/run-all.mjs && node tools/kiem-tra-phieu.mjs","phat-hanh":"node tools/bump-version.mjs"}}

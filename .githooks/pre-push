@@ -1,0 +1,4 @@
+#!/bin/sh
+# Không cho đẩy lên kho (GitHub Pages đưa ngay lên trang) khi bộ phiếu kiểm tra chưa đạt.
+# Bật một lần sau khi tải kho về:  git config core.hooksPath .githooks
+exec npm run --silent kiem-tra
