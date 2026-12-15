@@ -3,8 +3,9 @@
 // tnmaker2025/index.js: id, name, LIMITS, detect, read, printDiff, nameRegion, scoreRegion, bubbleCenters,
 // sheetCorrection), thêm vào FORMS bên dưới, thêm ảnh phiếu thật của loại đó vào bộ phiếu kiểm tra.
 import * as tnmaker2025 from './tnmaker2025/index.js';
+import * as bgd1239 from './bgd1239/index.js';
 
-export const FORMS = [tnmaker2025];
+export const FORMS = [tnmaker2025, bgd1239];
 export const DEFAULT_FORM = tnmaker2025.id; // bài kiểm tra cũ (chưa ghi loại phiếu) là phiếu TNMaker
 
 export function formById(id) {

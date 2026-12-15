@@ -6,7 +6,7 @@ import { parseQrText, parseKeySheet, checkKeys, keyToString, normP3, padKey, key
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera, dropKept, hasKept } from './camera.js';
-import { formOf, DEFAULT_FORM } from './phieu/index.js';
+import { FORMS, formOf, DEFAULT_FORM } from './phieu/index.js';
 import { exportTestSet } from './bokiemtra.js';
 import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
 
@@ -202,6 +202,21 @@ async function examPage(id, tab, app) {
 
 // ---------- Cấu hình
 
+// Chọn loại phiếu học sinh làm bài. Mỗi loại có bộ đọc riêng; khi đã có bài chấm thì không đổi được nữa,
+// vì ảnh và kết quả đã lưu theo khuôn của loại phiếu cũ.
+function formField(e, body) {
+  const graded = (e.count || 0) > 0;
+  const sel = h('select', { disabled: graded, onchange: async (ev) => {
+    e.form = ev.target.value;
+    await exams.put(e);
+    body.innerHTML = '';
+    settingsTab(e, body);
+    toast('Đã đổi loại phiếu');
+  } }, FORMS.map((f) => h('option', { value: f.id, selected: f.id === formOf(e).id }, f.name)));
+  return h('label', { class: 'field' }, 'Loại phiếu học sinh làm bài', sel,
+    graded ? h('span', { class: 'muted' }, 'Đã có bài chấm nên không đổi loại phiếu được. Muốn chấm loại phiếu khác thì tạo bài kiểm tra mới.') : null);
+}
+
 function settingsTab(e, body) {
   const s = structuredClone(e.settings);
   const num = (val, set, step = 'any', min = 0, max) => h('input', { type: 'number', inputmode: 'decimal', value: val, step, min, max, oninput: (ev) => { set(parseFloat(ev.target.value.replace(',', '.'))); upd(); } });
@@ -218,7 +233,7 @@ function settingsTab(e, body) {
   }
   put(body, 
     h('label', { class: 'field' }, 'Tên bài', h('input', { value: e.name, oninput: (ev) => { e.name = ev.target.value; } })),
-    h('div', { class: 'row' }, h('span', { class: 'muted' }, 'Loại phiếu: ', h('b', {}, formOf(e).name))),
+    formField(e, body),
     h('div', { class: 'part' },
       h('div', { class: 'row' }, h('b', {}, 'Phần 1 (A, B, C, D)'), sw(s.p1.on, (v) => { s.p1.on = v; })),
       h('div', { class: 'grid2' },
