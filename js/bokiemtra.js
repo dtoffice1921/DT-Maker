@@ -26,7 +26,9 @@ function jpegInfo(b) {
 const ascii = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
   .replace(/[^\x20-\x7e]/g, '?').replace(/[()\\]/g, ' ');
 
-export async function buildTestSetPdf(e, list) {
+// opt.render(x): nếu có thì trang PDF là ảnh do hàm này vẽ (ảnh đã khoanh), không phải ảnh gốc; khi đó tệp
+// không mang dữ liệu /DTMakerData, để công cụ nhập bộ kiểm tra không lấy nhầm ảnh đã khoanh làm ảnh gốc.
+export async function buildTestSetPdf(e, list, opt = {}) {
   const objs = []; // mỗi phần tử: mảng các đoạn byte
   const add = (parts) => { objs.push(parts); return objs.length; };
   const pageIds = [];
@@ -34,20 +36,23 @@ export async function buildTestSetPdf(e, list) {
   const fontId = add(['<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>']);
   const pagesId = objs.length + 1; objs.push(null); // điền sau
   for (const [i, x] of list.entries()) {
-    let bytes = null;
-    try { bytes = x.img ? new Uint8Array(await x.img.arrayBuffer()) : null; } catch {}
+    let bytes = null, src = x.img;
+    try {
+      if (opt.render) src = x.img ? await opt.render(x) : null;
+      bytes = src ? new Uint8Array(await src.arrayBuffer()) : null;
+    } catch {}
     const info = bytes && jpegInfo(bytes);
     data.push({
       stt: i + 1, trang: info ? pageIds.length + 1 : null, time: x.time,
       made: x.made, readMade: x.readMade, sbd: x.sbd, readSbd: x.readSbd,
       read: x.read, answers: x.answers, p3cols: x.p3cols, flags: x.flags,
       reviewed: !!x.reviewed, status: x.status, score: x.score, sharp: x.sharp,
-      img: info ? { w: info.w, h: info.h, type: x.img.type || 'image/jpeg', bytes: bytes.length } : null,
+      img: info ? { w: info.w, h: info.h, type: src.type || 'image/jpeg', bytes: bytes.length } : null,
     });
     if (!info) continue;
     const imgId = add([`<< /Type /XObject /Subtype /Image /Width ${info.w} /Height ${info.h} /ColorSpace ${info.n === 1 ? '/DeviceGray' : '/DeviceRGB'} /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>\nstream\n`, bytes, '\nendstream']);
     const W = 595, H = Math.round(W * info.h / info.w), top = 30;
-    const label = ascii(`DT Maker - bo kiem tra - phieu ${i + 1}/${list.length} - ma de ${x.made} - diem ${x.score ? x.score.total : '?'}`);
+    const label = ascii(`DT Maker - ${opt.render ? 'bai da cham' : 'bo kiem tra'} - phieu ${i + 1}/${list.length} - ma de ${x.made} - diem ${x.score ? x.score.total : '?'}`);
     const content = `BT /F1 11 Tf 20 ${H + 10} Td (${label}) Tj ET\nq ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
     const cId = add([`<< /Length ${enc.encode(content).length} >>\nstream\n${content}\nendstream`]);
     const pId = add([`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H + top}] /Resources << /Font << /F1 ${fontId} 0 R >> /XObject << /Im0 ${imgId} 0 R >> >> /Contents ${cId} 0 R >>`]);
@@ -60,8 +65,8 @@ export async function buildTestSetPdf(e, list) {
     exam: { name: e.name, form: form.id, settings: e.settings, keys: e.keys },
     sheets: data,
   }));
-  const dataId = add([`<< /Length ${json.length} >>\nstream\n`, json, '\nendstream']);
-  const catId = add([`<< /Type /Catalog /Pages ${pagesId} 0 R /DTMakerData ${dataId} 0 R >>`]);
+  const dataId = opt.render ? 0 : add([`<< /Length ${json.length} >>\nstream\n`, json, '\nendstream']);
+  const catId = add([`<< /Type /Catalog /Pages ${pagesId} 0 R${dataId ? ` /DTMakerData ${dataId} 0 R` : ''} >>`]);
 
   // Ghép tệp và bảng vị trí đối tượng.
   const chunks = [enc.encode('%PDF-1.4\n%\xe2\xe3\xcf\xd3\n')];
@@ -82,8 +87,17 @@ export async function buildTestSetPdf(e, list) {
 }
 
 export async function exportTestSet(e, list) {
-  const { blob, pages, missing } = await buildTestSetPdf(e, list);
-  const name = `Bo kiem tra - ${e.name}`.replace(/[\\/:*?"<>|]/g, '_') + '.pdf';
+  return download(await buildTestSetPdf(e, list), `Bo kiem tra - ${e.name}`);
+}
+
+// Xuất các bài đã chấm, mỗi trang là ảnh cả phiếu có khoanh đúng/sai và điểm (như ở trang phiếu).
+// render(x) trả về ảnh JPEG đã khoanh của phiếu x.
+export async function exportMarked(e, list, render) {
+  return download(await buildTestSetPdf(e, list, { render }), `Bai da cham - ${e.name}`);
+}
+
+function download({ blob, pages, missing }, base) {
+  const name = base.replace(/[\\/:*?"<>|]/g, '_') + '.pdf';
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = name;
   document.body.append(a); a.click(); a.remove();

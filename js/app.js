@@ -7,7 +7,7 @@ import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera, dropKept, hasKept } from './camera.js';
 import { FORMS, formOf, DEFAULT_FORM } from './phieu/index.js';
-import { exportTestSet } from './bokiemtra.js';
+import { exportTestSet, exportMarked } from './bokiemtra.js';
 import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -696,6 +696,37 @@ function applyScore(x, e) {
   x.nOpen = open.length;
 }
 
+// Vị trí các ô trên ảnh phiếu đã lưu. Đo lại các dấu phụ trên ảnh để vòng khoanh khớp ô cả khi giấy cong.
+function sheetPositions(e, bmp, n) {
+  let corr = null;
+  try {
+    const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d');
+    g.drawImage(bmp, 0, 0);
+    const d = g.getImageData(0, 0, bmp.width, bmp.height).data, gray = new Uint8Array(bmp.width * bmp.height);
+    for (let i = 0, j = 0; j < gray.length; i += 4, j++) gray[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+    corr = formOf(e).sheetCorrection({ w: bmp.width, h: bmp.height, data: gray });
+  } catch {}
+  return formOf(e).bubbleCenters(bmp.width, bmp.height, n, corr);
+}
+
+// Vẽ ảnh phiếu, vòng khoanh đúng/sai và điểm lên ctx (dùng cho Ảnh cả phiếu và Xuất bài đã chấm).
+function paintSheet(ctx, e, x, bmp, pos, showMarks = true) {
+  const key = e.keys[x.made];
+  ctx.drawImage(bmp, 0, 0);
+  if (showMarks && key) drawMarks(ctx, sheetMarks(x, key, e.settings, pos), pos.r);
+  if (showMarks && x.score) drawScore(ctx, fmt(x.score.total), formOf(e).scoreRegion(bmp.width, bmp.height));
+}
+
+// Ảnh JPEG cả phiếu đã khoanh, để xuất ra tệp PDF.
+async function markedJpeg(e, x) {
+  const bmp = await createImageBitmap(x.img);
+  try {
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    paintSheet(c.getContext('2d'), e, x, bmp, sheetPositions(e, bmp, counts(e.settings)));
+    return await c.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+  } finally { bmp.close && bmp.close(); }
+}
+
 // Chỉ tính các chỗ cần xem thuộc những câu đang dùng trong Cấu hình.
 function activeFlags(x, s) {
   const n = counts(s);
@@ -758,6 +789,17 @@ async function resultsTab(e, body) {
         } catch (err) { toast('Không tạo được tệp: ' + (err.message || err), 5000); }
         btn.disabled = false; btn.textContent = 'Xuất bộ kiểm tra';
       } }, 'Xuất bộ kiểm tra')) : null,
+    list.length ? h('div', { class: 'row' },
+      h('span', { class: 'muted' }, 'Tải về một tệp PDF các bài đã chấm, mỗi trang là ảnh cả phiếu có khoanh đúng, sai và điểm, để lưu hay gửi học sinh.'),
+      h('button', { onclick: async (ev) => {
+        const btn = ev.currentTarget; btn.disabled = true;
+        try {
+          let k = 0;
+          const r = await exportMarked(e, list, (x) => { btn.textContent = `Đang vẽ ${++k}/${list.length}…`; return markedJpeg(e, x); });
+          toast(`Đã tạo tệp PDF ${r.pages} bài đã chấm` + (r.missing ? `, ${r.missing} phiếu mất ảnh nên không có trong tệp` : ''), 4000);
+        } catch (err) { toast('Không tạo được tệp: ' + (err.message || err), 5000); }
+        btn.disabled = false; btn.textContent = 'Xuất bài đã chấm';
+      } }, 'Xuất bài đã chấm')) : null,
     Object.values(seen).some((v) => v > 1) ? h('div', { class: 'warn' }, 'Có số báo danh bị trùng. Có thể một phiếu được chụp hai lần, hoặc học sinh tô nhầm số báo danh.') : null,
     list.length ? h('table', { class: 'results' },
       h('thead', {}, h('tr', {}, ['#', 'Họ tên (ảnh)', 'Mã đề', 'Điểm', ''].map((t) => h('th', {}, t)))),
@@ -1041,23 +1083,9 @@ async function sheetPage(id, app) {
     const cv = h('canvas', { class: 'sheetimg' });
     cv.width = bmp.width; cv.height = bmp.height;
     const key = e.keys[x.made];
-    // Đo lại các dấu phụ trên ảnh đã lưu để vòng khoanh khớp ô cả khi giấy cong.
-    let corr = null;
-    try {
-      const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d');
-      g.drawImage(bmp, 0, 0);
-      const d = g.getImageData(0, 0, bmp.width, bmp.height).data, gray = new Uint8Array(bmp.width * bmp.height);
-      for (let i = 0, j = 0; j < gray.length; i += 4, j++) gray[j] = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
-      corr = formOf(e).sheetCorrection({ w: bmp.width, h: bmp.height, data: gray });
-    } catch {}
-    const pos = formOf(e).bubbleCenters(bmp.width, bmp.height, n, corr);
+    const pos = sheetPositions(e, bmp, n);
     let showMarks = true;
-    const paint = () => {
-      const ctx = cv.getContext('2d');
-      ctx.drawImage(bmp, 0, 0);
-      if (showMarks && key) drawMarks(ctx, sheetMarks(x, key, s, pos), pos.r);
-      if (showMarks && x.score) drawScore(ctx, fmt(x.score.total), formOf(e).scoreRegion(bmp.width, bmp.height));
-    };
+    const paint = () => paintSheet(cv.getContext('2d'), e, x, bmp, pos, showMarks);
     paint();
     const wrap = h('div', { class: 'sheetwrap' }, cv);
     const setZoom = (z) => { view.zoom = z; cv.style.width = `${z * 100}%`; zoomBtn.textContent = z > 1 ? 'Thu nhỏ' : 'Phóng to'; };
