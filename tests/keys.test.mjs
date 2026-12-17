@@ -118,6 +118,28 @@ assert.deepEqual(parseQuickP2('ĐĐSS sđsđ').value, [['D', 'D', 'S', 'S'], ['S
 assert.deepEqual(parseQuickP2('DDSSSDSD').value, [['D', 'D', 'S', 'S'], ['S', 'D', 'S', 'D']]);
 assert.deepEqual(parseQuickP2('- ĐĐĐĐ').value, [['', '', '', ''], ['D', 'D', 'D', 'D']]);
 assert.ok(parseQuickP2('ĐĐS').err); assert.ok(parseQuickP2('ĐĐSX').err);
+// Kiểu nào cũng nhận: T/F, D/S, Đ/S, hoa hay thường, gõ trộn.
+const DDSD = [['D', 'D', 'S', 'D']], TFTF = [['D', 'S', 'D', 'S']];
+assert.deepEqual(parseQuickP2('TFTF').value, TFTF);
+assert.deepEqual(parseQuickP2('tftf').value, TFTF);
+assert.deepEqual(parseQuickP2('DSDS').value, TFTF);
+assert.deepEqual(parseQuickP2('ĐSĐS').value, TFTF);
+assert.deepEqual(parseQuickP2('TsĐf').value, TFTF);
+assert.deepEqual(parseQuickP2('DDSD').value, DDSD);
+assert.deepEqual(parseQuickP2('ddsd').value, DDSD);
+// Bộ gõ Telex biến DD thành Đ: ĐSD vẫn là DDSD, ĐĐ là DDDD.
+assert.deepEqual(parseQuickP2('ĐSD').value, DDSD);
+assert.deepEqual(parseQuickP2('đsd').value, DDSD);
+assert.deepEqual(parseQuickP2('ĐĐ ĐSD TFTF').value, [['D', 'D', 'D', 'D'], ['D', 'D', 'S', 'D'], ['D', 'S', 'D', 'S']]);
+assert.deepEqual(parseQuickP2('ĐSDTFTFSSĐ').value, [['D', 'D', 'S', 'D'], ['T', 'F', 'T', 'F'].map((c) => (c === 'T' ? 'D' : 'S')), ['S', 'S', 'D', 'D']]);
+// Gõ Đ có chủ ý mà đủ 4 kí tự thì giữ nguyên, không đọc lại.
+assert.deepEqual(parseQuickP2('ĐSSĐ DSSD').value, [['D', 'S', 'S', 'D'], ['D', 'S', 'S', 'D']]);
+assert.ok(parseQuickP2('ĐSĐ').err);
+// Gõ liền cả dãy qua Telex: chọn cách đọc cho đúng số câu đã đặt.
+const liền = 'SSDDSDDSDSSDDDDD'.replace(/DD/g, 'Đ'); // 'SSĐSĐSDSSĐĐD' như Telex hiện ra
+assert.deepEqual(parseQuickP2(liền, 4).value, parseQuickP2('SSDDSDDSDSSDDDDD').value);
+assert.equal(parseQuickP2(liền, 4).value.length, 4);
+assert.deepEqual(parseQuickP2('ĐĐĐĐ', 4).value, [['D', 'D', 'D', 'D']]);
 assert.deepEqual(parseQuickP3('12 2.5 -3 ,75 - 7').value, ['12', '2,5', '-3', ',75', '', '7']);
 assert.ok(parseQuickP3('12345').err);
 // Gõ lại đáp án một mã đề bằng tay (theo chuỗi gõ nhanh) ra y hệt đáp án đọc từ QR/Excel, và chấm y hệt.

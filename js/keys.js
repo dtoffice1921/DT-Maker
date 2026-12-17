@@ -209,18 +209,27 @@ export function parseQuickP1(text) {
   return { value: out };
 }
 
-// Gõ nhanh cả Phần II: mỗi câu 4 kí tự Đ/S (D hay đ cũng là Đúng), các câu cách nhau bằng dấu cách,
-// dấu "_" hoặc xuống dòng; gõ liền một dãy thì cứ 4 kí tự là một câu. Dấu "-" đứng riêng là câu để trống.
-export function parseQuickP2(text) {
+// Gõ nhanh cả Phần II: mỗi câu 4 kí tự theo ý a, b, c, d. Đúng gõ Đ, D, T hoặc 1; Sai gõ S, F hoặc 0;
+// chữ hoa hay thường đều được. Các câu cách nhau bằng dấu cách, dấu "_" hoặc xuống dòng; gõ liền một dãy
+// thì cứ 4 kí tự là một câu. Dấu "-" đứng riêng là câu để trống.
+// Bộ gõ Telex tự đổi "DD" thành "Đ" (gõ DDSD thì hiện ĐSD), nên một câu thiếu kí tự mà có Đ thì đọc mỗi Đ là DD.
+// Gõ liền cả dãy mà hai cách đọc đều được thì chọn cách cho đúng số câu đang đặt ở thẻ Cấu hình (max).
+const twoD = (g) => g.replace(/đ/gi, 'DD');
+export function parseQuickP2(text, max) {
   const t = String(text ?? '').replace(/\d+\s*[.):]/g, ' ').trim();
   if (!t) return { value: [] };
   let groups = t.split(/[\s_,;|]+/).filter(Boolean);
-  if (groups.length === 1 && groups[0].length > 4 && groups[0].length % 4 === 0) groups = groups[0].match(/.{4}/g);
+  if (groups.length === 1 && groups[0].length > 4) {
+    const ok = [groups[0], twoD(groups[0])].filter((x, i, a) => x.length % 4 === 0 && a.indexOf(x) === i);
+    const pick = ok.find((x) => x.length / 4 === max) || ok.find((x) => !max || x.length / 4 <= max) || ok[0];
+    if (pick) groups = pick.match(/.{4}/g);
+  }
   const out = [];
-  for (const [i, g] of groups.entries()) {
-    if (/^-+$/.test(g)) { out.push(['', '', '', '']); continue; }
+  for (const [i, g0] of groups.entries()) {
+    if (/^-+$/.test(g0)) { out.push(['', '', '', '']); continue; }
+    const g = g0.length !== 4 && twoD(g0).length === 4 ? twoD(g0) : g0;
     const v = [...g].map(normTF);
-    if (v.length !== 4 || v.some((x) => !x)) return { err: `Câu ${i + 1} ("${g}") phải đủ 4 kí tự Đ hoặc S` };
+    if (v.length !== 4 || v.some((x) => !x)) return { err: `Câu ${i + 1} ("${g0}") phải đủ 4 kí tự Đúng (D, T, Đ) hoặc Sai (S, F)` };
     out.push(v);
   }
   return { value: out };

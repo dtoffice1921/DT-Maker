@@ -515,8 +515,8 @@ function keyEditor(e, codesIn) {
   const QUICK = {
     p1: { title: 'Phần I', parse: parseQuickP1, empty: '', ph: 'BBDCADBACD…',
       help: 'Gõ liền các chữ A, B, C, D theo thứ tự câu (có dấu cách cũng được). Câu nhiều đáp án đúng ghi trong ngoặc, ví dụ [AB]; [ABCD] là Tất cả. Dấu - là câu để trống.' },
-    p2: { title: 'Phần II', parse: parseQuickP2, empty: ['', '', '', ''], ph: 'ĐĐSS SĐSĐ ĐSĐS SSĐĐ',
-      help: 'Mỗi câu 4 chữ Đ hoặc S (gõ D cũng là Đúng) theo ý a, b, c, d; các câu cách nhau bằng dấu cách.' },
+    p2: { title: 'Phần II', parse: parseQuickP2, empty: ['', '', '', ''], ph: 'DDSS TFTF ĐSĐS',
+      help: 'Mỗi câu 4 chữ theo ý a, b, c, d. Đúng gõ D, T hoặc Đ; Sai gõ S hoặc F; chữ hoa hay thường đều được, gõ trộn cũng được (DDSS, TFTF, ĐSĐS). Các câu cách nhau bằng dấu cách. Bộ gõ Telex đổi DD thành Đ cũng không sao.' },
     p3: { title: 'Phần III', parse: parseQuickP3, empty: '', ph: '12 2,5 -3 0,75',
       help: 'Các đáp số cách nhau bằng dấu cách. Dấu chấm hay dấu phẩy thập phân đều được. Dấu - đứng riêng là câu để trống.' },
   };
@@ -527,7 +527,7 @@ function keyEditor(e, codesIn) {
     const ta = h('textarea', { rows: 3, class: 'quick', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: q.ph });
     ta.value = quickText(draft, part);
     const check = () => {
-      const r = q.parse(ta.value);
+      const r = q.parse(ta.value, max);
       err.textContent = r.err || (r.value.length > max ? `Thẻ Cấu hình đang đặt ${q.title} ${max} câu, dãy vừa gõ có ${r.value.length} câu.` : '');
       cnt.textContent = r.err ? '' : `Đọc được ${r.value.length}/${max} câu.`;
       return !r.err && r.value.length <= max ? r.value : null;
