@@ -105,3 +105,37 @@ assert.match(keyToString({ p1: ['A', 'BC', 'D'], p2: [], p3: [] }), /^A\[BC\]D#/
   a.p1[1] = 'C'; assert.equal(at.call(null, 1) && sheetMarks({ answers: a }, key, { ...s, p2: { ...s.p2, on: false }, p3: { ...s.p3, on: false } }, pos).filter((x) => x.y === 1).map((x) => `${'ABCD'[x.x]}${x.kind}`).join(), 'Cok');
 }
 console.log('nhiều đáp án đúng: ok');
+
+// Tự nhập mã đề và đáp án
+import { normCode, parseQuickP1, parseQuickP2, parseQuickP3, quickText, keyHasAny } from '../js/keys.js';
+assert.deepEqual(normCode(' 1201 '), { code: '1201' }); assert.deepEqual(normCode('123'), { code: '0123' });
+assert.ok(normCode('').err); assert.ok(normCode('12').err); assert.ok(normCode('12345').err); assert.ok(normCode('12a4').err);
+assert.deepEqual(parseQuickP1('abcd').value, ['A', 'B', 'C', 'D']);
+assert.deepEqual(parseQuickP1('1B 2C, 3.D 4) A').value, ['B', 'C', 'D', 'A']);
+assert.deepEqual(parseQuickP1('A[BA]-[ABCD]').value, ['A', 'AB', '', 'ABCD']);
+assert.ok(parseQuickP1('ABE').err); assert.ok(parseQuickP1('A[B').err); assert.ok(parseQuickP1('[]').err);
+assert.deepEqual(parseQuickP2('ĐĐSS sđsđ').value, [['D', 'D', 'S', 'S'], ['S', 'D', 'S', 'D']]);
+assert.deepEqual(parseQuickP2('DDSSSDSD').value, [['D', 'D', 'S', 'S'], ['S', 'D', 'S', 'D']]);
+assert.deepEqual(parseQuickP2('- ĐĐĐĐ').value, [['', '', '', ''], ['D', 'D', 'D', 'D']]);
+assert.ok(parseQuickP2('ĐĐS').err); assert.ok(parseQuickP2('ĐĐSX').err);
+assert.deepEqual(parseQuickP3('12 2.5 -3 ,75 - 7').value, ['12', '2,5', '-3', ',75', '', '7']);
+assert.ok(parseQuickP3('12345').err);
+// Gõ lại đáp án một mã đề bằng tay (theo chuỗi gõ nhanh) ra y hệt đáp án đọc từ QR/Excel, và chấm y hệt.
+{
+  const src = structuredClone(k['1201']); src.p1[3] = 'AB';
+  const s = defaultSettings();
+  const pad = padKey(src, s);
+  const typed = {
+    p1: parseQuickP1(quickText(pad, 'p1')).value,
+    p2: parseQuickP2(quickText(pad, 'p2')).value,
+    p3: parseQuickP3(quickText(pad, 'p3')).value,
+  };
+  assert.deepEqual(padKey(typed, s), pad);
+  assert.deepEqual(keyDiff(pad, padKey(typed, s)), []);
+  const a = { p1: [...pad.p1.map((x) => x[0])], p2: pad.p2.map((g) => [...g]), p3: ['12', '2.5', '', '0,75', '1', '7'] };
+  assert.deepEqual(score(a, padKey(typed, s), s), score(a, src, s));
+  const half = padKey({ p1: ['A', '', 'C'], p2: [[], ['D', 'S', 'S', 'D']], p3: ['', '5'] }, s);
+  assert.equal(quickText(half, 'p1'), 'A-C'); assert.equal(quickText(half, 'p2'), '- ĐSSĐ'); assert.equal(quickText(half, 'p3'), '- 5');
+  assert.equal(keyHasAny(padKey(null, s)), false); assert.equal(keyHasAny(half), true);
+}
+console.log('tự nhập đáp án: ok');

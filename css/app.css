@@ -164,3 +164,14 @@ td.chg button.tfcell { border-color:var(--warn); background:rgba(245,158,11,.12)
 .abcdpick button { padding:16px 0; font-size:22px; font-weight:800; }
 .abcdpick button.on { background:var(--pri); color:#fff; border-color:var(--pri); }
 .kbtns2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+
+/* Tự nhập mã đề và đáp án */
+.codebar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; justify-content:space-between; }
+.codebar label.row { margin:0; }
+.codebtns { display:flex; flex-wrap:wrap; gap:6px; }
+.codebtns button { padding:8px 11px; font-size:14px; }
+.codebtns button.danger { margin-top:0; }
+.khead { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.khead h4 { margin-bottom:8px; }
+textarea.quick { width:100%; box-sizing:border-box; font:inherit; font-size:18px; font-weight:700; letter-spacing:.06em; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--soft); color:var(--fg); resize:vertical; }
+input.big-code { font-size:24px; font-weight:800; letter-spacing:.2em; text-align:center; padding:10px; }

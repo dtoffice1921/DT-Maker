@@ -173,3 +173,84 @@ export function keyDiff(a, b) {
   for (let i = 0; i < len('p3'); i++) if (String(A.p3[i] ?? '') !== String(B.p3[i] ?? '')) out.push(`p3:${i}`);
   return out;
 }
+
+// ---------- Tự nhập mã đề và đáp án (không cần tệp Excel hay mã QR)
+
+// Mã đề thầy cô gõ: 3 hoặc 4 chữ số, lưu đủ 4 số như khi đọc tệp Excel/QR (123 thành 0123).
+export function normCode(v) {
+  const t = String(v ?? '').trim().replace(/\s+/g, '');
+  if (!t) return { err: 'Chưa gõ mã đề' };
+  if (!/^\d{3,4}$/.test(t)) return { err: 'Mã đề gồm 3 hoặc 4 chữ số, đúng như học sinh tô trên phiếu' };
+  return { code: t.padStart(4, '0') };
+}
+
+// Gõ nhanh cả Phần I: "BBDCA…" (có thể có dấu cách, dấu phẩy, số thứ tự câu như "1B 2C"), câu nhiều
+// đáp án đúng ghi trong ngoặc: "AB[CD]D", "[ABCD]" là Tất cả. Dấu "-" hay "_" là câu để trống.
+export function parseQuickP1(text) {
+  const t = String(text ?? '').toUpperCase().replace(/\d+\s*[.):]?/g, ' ');
+  const out = [];
+  let i = 0;
+  while (i < t.length) {
+    const c = t[i];
+    if (c === '[' || c === '(') {
+      const end = t.indexOf(c === '[' ? ']' : ')', i);
+      if (end < 0) return { err: 'Thiếu dấu đóng ngoặc' };
+      const inner = t.slice(i + 1, end);
+      if (/[^A-D\s,;]/.test(inner)) return { err: `Trong ngoặc chỉ ghi các chữ A, B, C, D (câu ${out.length + 1})` };
+      const v = normKeyP1(inner);
+      if (!v) return { err: `Ngoặc trống ở câu ${out.length + 1}` };
+      out.push(v); i = end + 1; continue;
+    }
+    if (/[A-D]/.test(c)) out.push(c);
+    else if (c === '-' || c === '_') out.push('');
+    else if (!/[\s,;.]/.test(c)) return { err: `Kí tự "${c}" không phải A, B, C, D (sau câu ${out.length})` };
+    i++;
+  }
+  return { value: out };
+}
+
+// Gõ nhanh cả Phần II: mỗi câu 4 kí tự Đ/S (D hay đ cũng là Đúng), các câu cách nhau bằng dấu cách,
+// dấu "_" hoặc xuống dòng; gõ liền một dãy thì cứ 4 kí tự là một câu. Dấu "-" đứng riêng là câu để trống.
+export function parseQuickP2(text) {
+  const t = String(text ?? '').replace(/\d+\s*[.):]/g, ' ').trim();
+  if (!t) return { value: [] };
+  let groups = t.split(/[\s_,;|]+/).filter(Boolean);
+  if (groups.length === 1 && groups[0].length > 4 && groups[0].length % 4 === 0) groups = groups[0].match(/.{4}/g);
+  const out = [];
+  for (const [i, g] of groups.entries()) {
+    if (/^-+$/.test(g)) { out.push(['', '', '', '']); continue; }
+    const v = [...g].map(normTF);
+    if (v.length !== 4 || v.some((x) => !x)) return { err: `Câu ${i + 1} ("${g}") phải đủ 4 kí tự Đ hoặc S` };
+    out.push(v);
+  }
+  return { value: out };
+}
+
+// Gõ nhanh cả Phần III: các đáp số cách nhau bằng dấu cách, dấu "_", dấu ";" hoặc xuống dòng
+// (dấu phẩy là dấu thập phân). Dấu "-" đứng riêng là câu để trống.
+export function parseQuickP3(text) {
+  const t = String(text ?? '').trim();
+  if (!t) return { value: [] };
+  const out = [];
+  for (const [i, x] of t.split(/[\s_;|]+/).filter(Boolean).entries()) {
+    if (x === '-') { out.push(''); continue; }
+    const r = normP3(x);
+    if (r.err) return { err: `Câu ${i + 1} ("${x}"): ${r.err}` };
+    out.push(r.value);
+  }
+  return { value: out };
+}
+
+// Chuỗi hiện sẵn trong ô gõ nhanh (cùng dạng parseQuick… đọc lại được).
+// Câu trống ở cuối được bỏ đi; câu trống ở giữa ghi "-".
+export function quickText(k, part) {
+  const trim = (a) => { const b = [...a]; while (b.length && b[b.length - 1] === '-') b.pop(); return b; };
+  if (part === 'p1') return trim(k.p1.map((x) => (!x ? '-' : x.length > 1 ? `[${x}]` : x))).join('');
+  if (part === 'p2') return trim(k.p2.map((g) => (g.some(Boolean) ? g.map((x) => (x === 'D' ? 'Đ' : x || '?')).join('') : '-'))).join(' ');
+  return trim(k.p3.map((x) => x || '-')).join(' ');
+}
+
+// Đáp án có ít nhất một câu đã nhập.
+export function keyHasAny(k) {
+  return !!k && (k.p1.some(Boolean) || k.p2.some((g) => g.some(Boolean)) || k.p3.some(Boolean));
+}

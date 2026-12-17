@@ -2,7 +2,7 @@
 import { VERSION } from './version.js';
 import { exams, sheets, uid, persist } from './store.js';
 import { defaultSettings, validateSettings, maxScore, counts, score, fmt } from './scoring.js';
-import { parseQrText, parseKeySheet, checkKeys, keyToString, normP3, padKey, keyDiff, normKeyP1, showKeyP1 } from './keys.js';
+import { parseQrText, parseKeySheet, checkKeys, keyToString, normP3, padKey, keyDiff, normKeyP1, showKeyP1, normCode, parseQuickP1, parseQuickP2, parseQuickP3, quickText, keyHasAny } from './keys.js';
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera, dropKept, hasKept } from './camera.js';
@@ -305,17 +305,19 @@ function keysTab(e, body) {
   } });
   const codes = Object.keys(e.keys || {}).sort();
   const warns = checkKeys(e.keys || {}, e.settings);
+  const editor = keyEditor(e, codes);
   put(body, 
-    h('p', { class: 'muted' }, 'Nhập đáp án theo đúng dạng TNMaker (DT Mix xuất ra). Có thể quét nhiều mã QR, các mã đề sẽ được gộp lại.'),
+    h('p', { class: 'muted' }, 'Nhập đáp án theo đúng dạng TNMaker (DT Mix xuất ra), có thể quét nhiều mã QR, các mã đề sẽ được gộp lại. Hoặc bấm Tự nhập mã đề để gõ mã đề và đáp án ngay tại đây.'),
     h('div', { class: 'actions' },
       h('button', { class: 'primary', onclick: () => scanQr(e, body) }, 'Quét QR bằng camera'),
       h('button', { onclick: () => imgIn.click() }, 'Chọn ảnh QR'),
       h('button', { onclick: () => fileIn.click() }, 'Nhập tệp Excel'),
+      h('button', { onclick: () => editor.addCode() }, 'Tự nhập mã đề'),
       fileIn, imgIn),
     h('div', { id: 'qrbox' }),
     h('h3', {}, `${codes.length} mã đề`),
     warns.length ? h('div', { class: 'warn' }, h('b', {}, 'Đáp án thiếu câu so với cấu hình:'), h('ul', {}, warns.slice(0, 8).map((w) => h('li', {}, w)))) : null,
-    codes.length ? keyEditor(e, codes) : h('p', { class: 'muted' }, 'Chưa có đáp án.'),
+    editor,
     codes.length ? h('button', { class: 'danger', onclick: async () => {
       if (!confirm('Xoá toàn bộ đáp án của bài này?')) return;
       e.keys = {}; await exams.put(e); await rescoreAll(e); route();
@@ -334,14 +336,17 @@ async function addKeys(e, keys, from) {
   route();
 }
 
-// Xem lại và sửa đáp án từng mã đề. Sửa trên bản nháp; chỉ khi bấm "Lưu đáp án" mới thay đáp án
-// và chấm lại các bài đã chấm của mã đề đó.
-function keyEditor(e, codes) {
+// Xem lại, sửa và tự nhập đáp án từng mã đề. Sửa trên bản nháp; chỉ khi bấm "Lưu đáp án" mới thay đáp án
+// và chấm lại các bài đã chấm của mã đề đó. Thầy cô cũng tự thêm mã đề mới, đổi mã, xoá mã ngay tại đây,
+// không cần tệp Excel hay mã QR. Đáp án lưu cùng một dạng cho mọi loại phiếu.
+function keyEditor(e, codesIn) {
   const s = e.settings;
   const sk = `dtm-keycode-${e.id}`;
+  let codes = [...codesIn];
   let code = codes.includes(sess.get(sk)) ? sess.get(sk) : codes[0];
+  let isNew = false; // mã đề vừa thêm, chưa lưu
   let base, draft;
-  const load = () => { base = padKey(e.keys[code], s); draft = structuredClone(base); };
+  const load = () => { base = padKey(code ? (e.keys || {})[code] : null, s); draft = structuredClone(base); };
   load();
   const wrap = h('div', { class: 'keyview' });
   const bar = h('div', { class: 'keybar', hidden: true });
@@ -349,27 +354,18 @@ function keyEditor(e, codes) {
   leaveGuard = (silent) => {
     const n = diff().length;
     if (!n) return true;
-    return silent ? false : confirm(`Mã đề ${code} có ${n} chỗ sửa chưa lưu. Bỏ các chỗ sửa đó?`);
+    return silent ? false : confirm(isNew ? `Mã đề mới ${code} chưa lưu. Bỏ mã đề này?` : `Mã đề ${code} có ${n} chỗ sửa chưa lưu. Bỏ các chỗ sửa đó?`);
   };
-
-  function refreshBar() {
-    const d = diff(), n = d.length;
-    bar.hidden = !n;
-    bar.replaceChildren(
-      h('span', {}, 'Đã sửa ', h('b', {}, n), ' chỗ, chưa lưu'),
-      h('div', { class: 'kbtns' },
-        h('button', { onclick: () => { draft = structuredClone(base); render(); } }, 'Huỷ thay đổi'),
-        h('button', { class: 'primary', onclick: saveKey }, 'Lưu đáp án')));
-    const set = new Set(d);
-    wrap.querySelectorAll('[data-k]').forEach((el) => el.classList.toggle('chg', set.has(el.dataset.k)));
-  }
-
-  async function saveKey(ev) {
-    const btn = ev.currentTarget; btn.disabled = true; btn.textContent = 'Đang lưu…';
+  // Trước khi rời mã đề đang xem: hỏi nếu còn chỗ sửa chưa lưu; mã mới chưa lưu thì bỏ khỏi danh sách.
+  const leaveCode = () => {
     const n = diff().length;
-    e.keys[code] = structuredClone(draft);
-    await exams.put(e);
-    const list = (await sheets.byExam(e.id)).filter((x) => x.made === code);
+    if (n && !confirm(isNew ? `Mã đề mới ${code} chưa lưu. Bỏ mã đề này?` : `Mã đề ${code} có ${n} chỗ sửa chưa lưu. Bỏ các chỗ sửa đó?`)) return false;
+    if (isNew) { codes = codes.filter((c) => c !== code); isNew = false; code = codes[0]; load(); }
+    return true;
+  };
+  const sheetsOf = async (cs) => (await sheets.byExam(e.id)).filter((x) => cs.includes(x.made));
+  async function rescoreCodes(cs) {
+    const list = await sheetsOf(cs);
     let changed = 0;
     for (const x of list) {
       const before = x.score ? x.score.total : null;
@@ -377,11 +373,145 @@ function keyEditor(e, codes) {
       if ((x.score ? x.score.total : null) !== before) changed++;
       await sheets.put(x);
     }
-    base = structuredClone(draft);
-    toast(`Đã lưu ${n} chỗ sửa ở mã đề ${code}.` + (list.length ? ` Đã chấm lại ${list.length} bài, ${changed} bài đổi điểm.` : ''), 4500);
+    return { n: list.length, changed };
+  }
+
+  function refreshBar() {
+    const d = diff(), n = d.length;
+    bar.hidden = !n && !isNew;
+    bar.replaceChildren(
+      isNew && !n ? h('span', {}, 'Mã đề mới ', h('b', {}, code), ', chưa nhập đáp án')
+        : h('span', {}, isNew ? `Mã đề mới ${code}: ` : 'Đã sửa ', h('b', {}, n), isNew ? ' ô, chưa lưu' : ' chỗ, chưa lưu'),
+      h('div', { class: 'kbtns' },
+        h('button', { onclick: () => {
+          if (isNew) { codes = codes.filter((c) => c !== code); isNew = false; code = codes[0]; load(); render(); return; }
+          draft = structuredClone(base); render();
+        } }, isNew ? 'Bỏ mã này' : 'Huỷ thay đổi'),
+        h('button', { class: 'primary', onclick: saveKey }, 'Lưu đáp án')));
+    const set = new Set(d);
+    wrap.querySelectorAll('[data-k]').forEach((el) => el.classList.toggle('chg', set.has(el.dataset.k)));
+  }
+
+  async function saveKey(ev) {
+    if (!keyHasAny(draft)) return toast(`Chưa nhập đáp án nào cho mã đề ${code}`);
+    const btn = ev.currentTarget; btn.disabled = true; btn.textContent = 'Đang lưu…';
+    const n = diff().length, wasNew = isNew;
+    e.keys = e.keys || {};
+    e.keys[code] = structuredClone(draft);
+    await exams.put(e);
+    const r = await rescoreCodes([code]);
+    base = structuredClone(draft); isNew = false;
+    sess.set(sk, code);
+    toast((wasNew ? `Đã lưu mã đề ${code}.` : `Đã lưu ${n} chỗ sửa ở mã đề ${code}.`) + (r.n ? ` Đã chấm lại ${r.n} bài, ${r.changed} bài đổi điểm.` : ''), 4500);
     leaveGuard = null;
     route();
   }
+
+  // Hộp hỏi mã đề (thêm mã mới hoặc đổi mã).
+  function codeDialog(title, value, note, onOk) {
+    const err = h('div', { class: 'err' });
+    const inp = h('input', { value, inputmode: 'numeric', pattern: '[0-9]*', maxlength: 4, autocomplete: 'off', class: 'code big-code', placeholder: 'Ví dụ 1201', 'aria-label': 'Mã đề',
+      onkeydown: (ev) => { if (ev.key === 'Enter') ok(); } });
+    const close = () => dlg.remove();
+    const ok = async () => {
+      const r = normCode(inp.value);
+      if (r.err) { err.textContent = r.err; return; }
+      const m = await onOk(r.code);
+      if (m) { err.textContent = m; return; }
+      close();
+    };
+    const dlg = h('div', { class: 'modal', onclick: (ev) => { if (ev.target === dlg) close(); } },
+      h('div', { class: 'sheet-box', role: 'dialog', 'aria-modal': 'true' },
+        h('b', {}, title), inp, err, h('div', { class: 'muted small' }, note),
+        h('div', { class: 'kbtns2' }, h('button', { onclick: close }, 'Huỷ'), h('button', { class: 'primary', onclick: ok }, 'Đồng ý'))));
+    document.body.append(dlg);
+    setTimeout(() => inp.focus(), 50);
+  }
+
+  function addCode() {
+    if (!leaveCode()) return;
+    render();
+    codeDialog('Thêm mã đề', '', 'Gõ mã đề 3 hoặc 4 chữ số, đúng như học sinh tô ở cột Mã đề trên phiếu. Sau đó chạm từng ô để nhập đáp án, hoặc bấm Gõ nhanh để gõ cả phần một lần.', async (c) => {
+      if ((e.keys || {})[c]) { code = c; sess.set(sk, c); load(); render(); toast(`Mã đề ${c} đã có đáp án, đang mở để xem và sửa`); return null; }
+      codes = [...codes, c].sort(); code = c; isNew = true; load(); render();
+      wrap.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return null;
+    });
+  }
+
+  function renameCode() {
+    if (diff().length && !isNew) return toast('Lưu hoặc huỷ các chỗ sửa trước khi đổi mã đề', 3500);
+    const old = code;
+    codeDialog(`Đổi mã đề ${old}`, old, 'Chỉ đổi số mã đề, đáp án giữ nguyên. Các bài đã chấm có mã mới sẽ được chấm lại.', async (c) => {
+      if (c === old) return null;
+      if ((e.keys || {})[c]) return `Mã đề ${c} đã có. Xoá mã đó trước hoặc chọn số khác.`;
+      if (isNew) { codes = [...codes.filter((x) => x !== old), c].sort(); code = c; render(); return null; }
+      const nOld = (await sheetsOf([old])).length;
+      if (nOld && !confirm(`${nOld} bài đã chấm đang có mã ${old} (máy đọc trên phiếu) sẽ chưa có đáp án sau khi đổi. Vẫn đổi?`)) return null;
+      e.keys[c] = e.keys[old]; delete e.keys[old];
+      await exams.put(e);
+      const r = await rescoreCodes([old, c]);
+      sess.set(sk, c);
+      toast(`Đã đổi mã đề ${old} thành ${c}.` + (r.n ? ` Đã chấm lại ${r.n} bài.` : ''), 4500);
+      leaveGuard = null;
+      route();
+      return null;
+    });
+  }
+
+  async function deleteCode() {
+    if (isNew) { if (leaveCode()) render(); return; }
+    const n = (await sheetsOf([code])).length;
+    if (!confirm(`Xoá mã đề ${code} và đáp án của nó?` + (n ? ` ${n} bài đã chấm của mã này sẽ chưa có điểm cho tới khi có lại đáp án.` : ''))) return;
+    delete e.keys[code];
+    await exams.put(e);
+    await rescoreCodes([code]);
+    toast(`Đã xoá mã đề ${code}`);
+    leaveGuard = null;
+    route();
+  }
+
+  // Gõ nhanh cả một phần: hiện sẵn đáp án đang có, sửa hay gõ lại rồi bấm Điền vào bảng.
+  const QUICK = {
+    p1: { title: 'Phần I', parse: parseQuickP1, empty: '', ph: 'BBDCADBACD…',
+      help: 'Gõ liền các chữ A, B, C, D theo thứ tự câu (có dấu cách cũng được). Câu nhiều đáp án đúng ghi trong ngoặc, ví dụ [AB]; [ABCD] là Tất cả. Dấu - là câu để trống.' },
+    p2: { title: 'Phần II', parse: parseQuickP2, empty: ['', '', '', ''], ph: 'ĐĐSS SĐSĐ ĐSĐS SSĐĐ',
+      help: 'Mỗi câu 4 chữ Đ hoặc S (gõ D cũng là Đúng) theo ý a, b, c, d; các câu cách nhau bằng dấu cách.' },
+    p3: { title: 'Phần III', parse: parseQuickP3, empty: '', ph: '12 2,5 -3 0,75',
+      help: 'Các đáp số cách nhau bằng dấu cách. Dấu chấm hay dấu phẩy thập phân đều được. Dấu - đứng riêng là câu để trống.' },
+  };
+  function quickFill(part) {
+    const q = QUICK[part], max = draft[part].length;
+    const err = h('div', { class: 'err' });
+    const cnt = h('div', { class: 'muted small' });
+    const ta = h('textarea', { rows: 3, class: 'quick', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: q.ph });
+    ta.value = quickText(draft, part);
+    const check = () => {
+      const r = q.parse(ta.value);
+      err.textContent = r.err || (r.value.length > max ? `Thẻ Cấu hình đang đặt ${q.title} ${max} câu, dãy vừa gõ có ${r.value.length} câu.` : '');
+      cnt.textContent = r.err ? '' : `Đọc được ${r.value.length}/${max} câu.`;
+      return !r.err && r.value.length <= max ? r.value : null;
+    };
+    ta.addEventListener('input', check);
+    const close = () => dlg.remove();
+    const dlg = h('div', { class: 'modal', onclick: (ev) => { if (ev.target === dlg) close(); } },
+      h('div', { class: 'sheet-box', role: 'dialog', 'aria-modal': 'true' },
+        h('b', {}, `Mã ${code} · Gõ nhanh ${q.title}`),
+        h('div', { class: 'muted small' }, q.help),
+        ta, cnt, err,
+        h('div', { class: 'kbtns2' },
+          h('button', { onclick: close }, 'Đóng, không đổi'),
+          h('button', { class: 'primary', onclick: () => {
+            const v = check(); if (!v) return;
+            draft[part] = Array.from({ length: max }, (_, i) => (i < v.length ? structuredClone(v[i]) : structuredClone(q.empty)));
+            close(); render();
+          } }, 'Điền vào bảng'))));
+    check();
+    document.body.append(dlg);
+    setTimeout(() => ta.focus(), 50);
+  }
+  const quickBtn = (part) => h('button', { class: 'link', onclick: () => quickFill(part) }, 'Gõ nhanh cả phần');
+  const partHead = (title, part) => h('div', { class: 'khead' }, h('h4', {}, title), quickBtn(part));
 
   // Phần I: chạm vào ô thì hiện hộp chọn A, B, C, D. Chọn được nhiều chữ cho câu đề sai.
   function p1Cell(i) {
@@ -458,29 +588,46 @@ function keyEditor(e, codes) {
   }
 
   function render() {
+    const addBtn = h('button', { onclick: addCode }, '+ Thêm mã đề');
+    if (!code) {
+      wrap.replaceChildren(
+        h('h3', {}, 'Tự nhập mã đề và đáp án'),
+        h('p', { class: 'muted' }, 'Chưa có mã đề nào. Bấm Thêm mã đề, gõ mã đề rồi nhập đáp án từng câu (hoặc gõ nhanh cả phần). Số câu mỗi phần theo thẻ Cấu hình.'),
+        h('div', { class: 'actions' }, addBtn));
+      bar.hidden = true;
+      return;
+    }
     const sel = h('select', { class: 'short', onchange: (ev) => {
       const to = ev.target.value;
-      if (diff().length && !confirm(`Mã đề ${code} có ${diff().length} chỗ sửa chưa lưu. Bỏ các chỗ sửa đó?`)) { ev.target.value = code; return; }
+      if (!leaveCode()) { ev.target.value = code; return; }
       code = to; sess.set(sk, code); load(); render();
-    } }, codes.map((c) => h('option', { value: c, selected: c === code }, c)));
+    } }, codes.map((c) => h('option', { value: c, selected: c === code }, c === code && isNew ? `${c} (mới)` : c)));
     const parts = [];
-    if (s.p1.on && draft.p1.length) parts.push(h('h4', {}, 'Phần I · A–D'),
+    if (s.p1.on && draft.p1.length) parts.push(partHead('Phần I · A–D', 'p1'),
       h('div', { class: 'kgrid' }, draft.p1.map((_, i) => p1Cell(i))));
-    if (s.p2.on && draft.p2.length) parts.push(h('h4', {}, 'Phần II · Đúng/Sai'),
+    if (s.p2.on && draft.p2.length) parts.push(partHead('Phần II · Đúng/Sai', 'p2'),
       h('table', { class: 'ktf' },
         h('thead', {}, h('tr', {}, ['Câu', 'a', 'b', 'c', 'd'].map((t) => h('th', {}, t)))),
         h('tbody', {}, draft.p2.map((_, i) => h('tr', {}, h('td', {}, i + 1), [0, 1, 2, 3].map((j) => tfCell(i, j)))))));
-    if (s.p3.on && draft.p3.length) parts.push(h('h4', {}, 'Phần III · Trả lời ngắn'),
+    if (s.p3.on && draft.p3.length) parts.push(partHead('Phần III · Trả lời ngắn', 'p3'),
       h('div', { class: 'kgrid' }, draft.p3.map((_, i) => inputCell('p3', i))),
       h('div', { class: 'muted small' }, 'Gõ dấu chấm hay dấu phẩy thập phân đều được, máy lưu là dấu phẩy (2.5 thành 2,5).'));
     wrap.replaceChildren(
-      h('h3', {}, 'Xem và sửa đáp án'),
-      h('label', { class: 'row left' }, 'Mã đề cần xem', sel),
-      h('div', { class: 'muted small' }, 'Chạm vào ô để sửa. Sửa xong bấm Lưu đáp án, các bài đã chấm của mã đề này sẽ được chấm lại.'),
+      h('h3', {}, 'Xem, sửa và tự nhập đáp án'),
+      h('div', { class: 'codebar' },
+        h('label', { class: 'row left' }, 'Mã đề', sel),
+        h('div', { class: 'codebtns' },
+          addBtn,
+          h('button', { onclick: renameCode }, 'Đổi mã'),
+          h('button', { class: 'danger', onclick: deleteCode }, 'Xoá mã'))),
+      h('div', { class: 'muted small' }, isNew
+        ? `Mã đề ${code} mới: chạm từng ô để nhập đáp án, hoặc bấm Gõ nhanh cả phần. Nhập xong bấm Lưu đáp án.`
+        : 'Chạm vào ô để sửa. Sửa xong bấm Lưu đáp án, các bài đã chấm của mã đề này sẽ được chấm lại.'),
       ...parts, bar);
     refreshBar();
   }
   render();
+  wrap.addCode = addCode;
   return wrap;
 }
 
