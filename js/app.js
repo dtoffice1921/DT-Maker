@@ -189,15 +189,22 @@ document.addEventListener('click', (ev) => {
 window.addEventListener('beforeunload', (ev) => { if (leaveGuard && !leaveGuard(true)) { ev.preventDefault(); ev.returnValue = ''; } });
 
 // Mỗi lần chuyển trang vẽ vào một khung mới, để hai lần chuyển nhanh liên tiếp không vẽ chồng lên nhau.
+let routeSeq = 0;
 async function route() {
   leaveGuard = null;
   stopCamera(true);
   if (pendingUpdate && !busy() && reloadForUpdate(pendingUpdate)) return;
   const [, page, id, tab] = (location.hash.slice(1) || '/').split('/');
   const view = document.createElement('div');
+  const seq = ++routeSeq;
+  // Trang một phiếu: dựng xong hết mới thay trang cũ, để khi sang em khác màn hình không trống rồi nhảy.
+  if (page === 'sheet' && id) {
+    const mount = () => { if (seq !== routeSeq) return false; root.replaceChildren(view); return true; };
+    mount.peek = () => seq === routeSeq;
+    return sheetPage(id, view, mount);
+  }
   root.replaceChildren(view);
   if (page === 'exam' && id) return examPage(id, tab || 'cham', view);
-  if (page === 'sheet' && id) return sheetPage(id, view);
   return homePage(view);
 }
 
@@ -1003,8 +1010,16 @@ async function resultsTab(e, body) {
 // Ảnh khung họ tên học sinh viết tay trên phiếu, để thầy nhìn tên mà vào điểm (học sinh không cần tô SBD).
 // Vẽ lần lượt từng ảnh tên (không mở cùng lúc ảnh của cả lớp, iPhone dễ hết bộ nhớ và bỏ trắng).
 let nameQueue = Promise.resolve();
-function nameCanvas(x, wide, form) {
+function nameCanvas(x, wide, form, ready) {
   const c = h('canvas', { class: wide ? 'nameimg wide' : 'nameimg' });
+  const paint = (bmp) => {
+    const r = form.nameRegion(bmp.width, bmp.height);
+    const sc = Math.min(2, 640 / r.w);
+    c.width = Math.round(r.w * sc); c.height = Math.round(r.h * sc);
+    c.getContext('2d').drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+  };
+  // Đã có sẵn ảnh (trang một phiếu) thì vẽ ngay, để khung tên có đúng chiều cao từ đầu.
+  if (ready) { paint(ready); return c; }
   const lost = () => c.replaceWith(h('div', { class: (wide ? 'nameimg wide' : 'nameimg') + ' lost' }, 'Mất ảnh phiếu, thầy chụp lại phiếu này'));
   if (!x.img) { setTimeout(lost); return c; }
   const draw = async () => {
@@ -1018,10 +1033,7 @@ function nameCanvas(x, wide, form) {
       if (y && y.img) { try { bmp = await createImageBitmap(y.img); x.img = y.img; } catch {} }
     }
     if (!bmp) { lost(); return; }
-    const r = form.nameRegion(bmp.width, bmp.height);
-    const sc = Math.min(2, 640 / r.w);
-    c.width = Math.round(r.w * sc); c.height = Math.round(r.h * sc);
-    c.getContext('2d').drawImage(bmp, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+    paint(bmp);
     bmp.close && bmp.close();
   };
   nameQueue = nameQueue.then(draw, draw).catch(() => {});
@@ -1101,9 +1113,9 @@ function exportXlsx(e, list) {
 
 // ------------------------------------------------------------------ một phiếu: xem lại và sửa
 
-async function sheetPage(id, app) {
+async function sheetPage(id, app, mount = () => true) {
   const x = await sheets.get(id);
-  if (!x) { location.hash = '#/'; return; }
+  if (!x) { mount(); location.hash = '#/'; return; }
   const e = await exams.get(x.examId);
   let bmp = null;
   try { if (x.img) bmp = await createImageBitmap(x.img); } catch {}
@@ -1115,6 +1127,7 @@ async function sheetPage(id, app) {
   // Các phiếu của cả lớp (cùng thứ tự như thẻ Kết quả), để vuốt qua lại giữa các em.
   const ids = (await sheets.byExam(e.id).catch(() => [])).map((y) => y.id);
   const idx = ids.indexOf(x.id);
+  if (mount.peek && !mount.peek()) { if (bmp && bmp.close) bmp.close(); return; } // thầy đã sang em khác trong lúc đang tải
   const view = { zoom: 1, sx: 0, sy: 0 }; // độ phóng ảnh cả phiếu, giữ nguyên khi sang em khác
   try { Object.assign(view, JSON.parse(sess.get('dtm-sheet-view') || '{}')); } catch {}
   sess.del('dtm-sheet-view');
@@ -1191,7 +1204,7 @@ async function sheetPage(id, app) {
     const key = e.keys[x.made];
     if (!bmp) put(head, h('div', { class: 'warn' }, 'Ảnh của phiếu này bị lỗi khi lưu nên không xem được. Điểm và các câu trả lời vẫn còn. Muốn có lại ảnh, thầy chụp lại phiếu này. Nếu máy hỏi thì bấm "Lưu đè lần này"; nếu máy lưu thành dòng mới thì xoá phiếu này bằng nút Xoá phiếu ở cuối trang.'));
     put(head, h('div', { class: `result ${x.status}` },
-      nameCanvas(x, true, formOf(e)),
+      nameCanvas(x, true, formOf(e), bmp),
       h('div', {}, h('span', {}, 'SBD ', h('b', {}, x.sbd)), h('span', {}, 'Mã đề ', h('b', {}, x.made))),
       h('div', { class: 'score' }, x.score ? fmt(x.score.total) : '?'),
       h('div', { class: 'st' }, statusText(x)),
@@ -1322,10 +1335,10 @@ async function sheetPage(id, app) {
   }
 
   render();
+  if (!mount()) return;
   // Sang em khác thì giữ ảnh cả phiếu ở đúng chỗ trên màn hình như em trước.
-  if (anchor != null) requestAnimationFrame(() => {
-    const wrap = $('.sheetwrap', app);
-    if (wrap) window.scrollBy(0, wrap.getBoundingClientRect().top - Number(anchor));
-  });
+  // Cuộn ngay khi vừa thay trang (trước khi máy vẽ lên màn hình), nên ảnh không nhảy lên xuống.
+  const wrap = anchor != null && $('.sheetwrap', app);
+  if (wrap) window.scrollBy(0, wrap.getBoundingClientRect().top - Number(anchor));
   else if (slide) window.scrollTo(0, 0);
 }
