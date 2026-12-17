@@ -107,7 +107,7 @@ assert.match(keyToString({ p1: ['A', 'BC', 'D'], p2: [], p3: [] }), /^A\[BC\]D#/
 console.log('nhiều đáp án đúng: ok');
 
 // Tự nhập mã đề và đáp án
-import { normCode, parseQuickP1, parseQuickP2, parseQuickP3, quickText, keyHasAny } from '../js/keys.js';
+import { normCode, parseQuickP1, parseQuickP2, parseQuickP3, quickText, keyHasAny, keysToRows } from '../js/keys.js';
 assert.deepEqual(normCode(' 1201 '), { code: '1201' }); assert.deepEqual(normCode('123'), { code: '0123' });
 assert.ok(normCode('').err); assert.ok(normCode('12').err); assert.ok(normCode('12345').err); assert.ok(normCode('12a4').err);
 assert.deepEqual(parseQuickP1('abcd').value, ['A', 'B', 'C', 'D']);
@@ -161,3 +161,19 @@ assert.ok(parseQuickP3('12345').err);
   assert.equal(keyHasAny(padKey(null, s)), false); assert.equal(keyHasAny(half), true);
 }
 console.log('tự nhập đáp án: ok');
+
+// Xuất đáp án ra Excel rồi nhập lại: ra y hệt, kể cả câu nhiều đáp án, Tất cả, câu trống, ý Phần II chưa có, đáp số 05.
+{
+  const st = { p1: { on: true, n: 4 }, p2: { on: true, n: 3 }, p3: { on: true, n: 3 } };
+  const keys = {
+    '0123': { p1: ['B', 'AB', 'ABCD', ''], p2: [['D', 'S', 'D', 'S'], ['D', '', 'S', ''], ['', '', '', '']], p3: ['2,6', '05', ''] },
+    '1201': { p1: ['A', 'C', 'D', 'B'], p2: [['S', 'S', 'S', 'S'], ['D', 'D', 'D', 'D'], ['D', 'S', 'S', 'D']], p3: ['-3', '1,25', '7479'] },
+  };
+  const rows = keysToRows(keys, st);
+  assert.deepEqual(rows[0], ['Phần', 'Câu\\Mã Đề', '0123', '1201']);
+  assert.deepEqual(rows[1], ['Phần I', '1', 'B', 'A']);
+  assert.equal(rows.length, 1 + 4 + 3 + 3);
+  const back = parseKeySheet(rows);
+  for (const c of Object.keys(keys)) assert.deepEqual(padKey(back[c], st), padKey(keys[c], st), c);
+  console.log('xuất đáp án: ok');
+}

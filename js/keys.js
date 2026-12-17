@@ -115,6 +115,27 @@ export function parseKeySheet(rows) {
   return keys;
 }
 
+// Xuất đáp án ra bảng Excel cùng dạng tệp nhập vào (dạng TNMaker): cột A "Phần I/II/III", cột B số câu,
+// mỗi mã đề một cột. Phần I nhiều đáp án đúng ghi liền (AB, ABCD là Tất cả); Phần II ghi Đ/S, ý chưa có ghi "?";
+// mọi ô là chữ để giữ nguyên dạng (2,6 hay 05). Nhập lại tệp này ra đúng đáp án đang lưu.
+export function keysToRows(keys, settings) {
+  const codes = Object.keys(keys).sort();
+  const pads = codes.map((c) => padKey(keys[c], settings));
+  const rows = [['Phần', 'Câu\\Mã Đề', ...codes]];
+  const len = (p) => Math.max(0, ...pads.map((k) => k[p].length));
+  const LABEL = { p1: 'Phần I', p2: 'Phần II', p3: 'Phần III' };
+  for (const p of ['p1', 'p2', 'p3']) {
+    for (let i = 0; i < len(p); i++) {
+      rows.push([LABEL[p], String(i + 1), ...pads.map((k) => {
+        const v = k[p][i];
+        if (p === 'p2') return v && v.some(Boolean) ? v.map((x) => (x === 'D' ? 'Đ' : x || '?')).join('') : '';
+        return String(v ?? '');
+      })]);
+    }
+  }
+  return rows;
+}
+
 // Kiểm tra đáp án có đủ số câu theo cài đặt không; trả về danh sách cảnh báo.
 export function checkKeys(keys, settings) {
   const warn = [];

@@ -2,7 +2,7 @@
 import { VERSION } from './version.js';
 import { exams, sheets, uid, persist } from './store.js';
 import { defaultSettings, validateSettings, maxScore, counts, score, fmt } from './scoring.js';
-import { parseQrText, parseKeySheet, checkKeys, keyToString, normP3, padKey, keyDiff, normKeyP1, showKeyP1, normCode, parseQuickP1, parseQuickP2, parseQuickP3, quickText, keyHasAny } from './keys.js';
+import { parseQrText, parseKeySheet, checkKeys, keyToString, keysToRows, normP3, padKey, keyDiff, normKeyP1, showKeyP1, normCode, parseQuickP1, parseQuickP2, parseQuickP3, quickText, keyHasAny } from './keys.js';
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera, dropKept, hasKept } from './camera.js';
@@ -261,7 +261,7 @@ function formField(e, body) {
     toast('Đã đổi loại phiếu');
   } }, FORMS.map((f) => h('option', { value: f.id, selected: f.id === formOf(e).id }, f.name)));
   return h('label', { class: 'field' }, 'Loại phiếu học sinh làm bài', sel,
-    graded ? h('span', { class: 'muted' }, 'Đã có bài chấm nên không đổi loại phiếu được. Muốn chấm loại phiếu khác thì tạo bài kiểm tra mới.') : null);
+    graded ? h('span', { class: 'muted' }, 'Đã có bài chấm nên không đổi được.') : null);
 }
 
 function settingsTab(e, body) {
@@ -354,7 +354,6 @@ function keysTab(e, body) {
   const warns = checkKeys(e.keys || {}, e.settings);
   const editor = keyEditor(e, codes);
   put(body, 
-    h('p', { class: 'muted' }, 'Nhập đáp án theo đúng dạng TNMaker (DT Mix xuất ra), có thể quét nhiều mã QR, các mã đề sẽ được gộp lại. Hoặc bấm Tự nhập mã đề để gõ mã đề và đáp án ngay tại đây.'),
     h('div', { class: 'actions' },
       h('button', { class: 'primary', onclick: () => scanQr(e, body) }, 'Quét QR bằng camera'),
       h('button', { onclick: () => imgIn.click() }, 'Chọn ảnh QR'),
@@ -365,11 +364,21 @@ function keysTab(e, body) {
     h('h3', {}, `${codes.length} mã đề`),
     warns.length ? h('div', { class: 'warn' }, h('b', {}, 'Đáp án thiếu câu so với cấu hình:'), h('ul', {}, warns.slice(0, 8).map((w) => h('li', {}, w)))) : null,
     editor,
-    codes.length ? h('button', { class: 'danger', onclick: async () => {
-      if (!confirm('Xoá toàn bộ đáp án của bài này?')) return;
-      e.keys = {}; await exams.put(e); await rescoreAll(e); route();
-    } }, 'Xoá đáp án') : null,
+    codes.length ? h('div', { class: 'actions two' },
+      h('button', { onclick: () => exportKeys(e) }, 'Xuất đáp án'),
+      h('button', { class: 'danger', onclick: async () => {
+        if (!confirm('Xoá toàn bộ đáp án của bài này?')) return;
+        e.keys = {}; await exams.put(e); await rescoreAll(e); route();
+      } }, 'Xoá đáp án')) : null,
   );
+}
+
+// Tải tệp Excel đáp án, cùng dạng tệp nhập vào nên nhập lại được ngay.
+function exportKeys(e) {
+  const blob = writeXlsx([{ name: 'Đáp án', rows: keysToRows(e.keys || {}, e.settings) }]);
+  const a = h('a', { href: URL.createObjectURL(blob), download: `Đáp án - ${e.name.replace(/[\\/:*?"<>|]/g, '_')}.xlsx` });
+  document.body.append(a); a.click(); a.remove();
+  toast(`Đã xuất đáp án ${Object.keys(e.keys || {}).length} mã đề`);
 }
 
 async function addKeys(e, keys, from) {
@@ -639,7 +648,6 @@ function keyEditor(e, codesIn) {
     if (!code) {
       wrap.replaceChildren(
         h('h3', {}, 'Tự nhập mã đề và đáp án'),
-        h('p', { class: 'muted' }, 'Chưa có mã đề nào. Bấm Thêm mã đề, gõ mã đề rồi nhập đáp án từng câu (hoặc gõ nhanh cả phần). Số câu mỗi phần theo thẻ Cấu hình.'),
         h('div', { class: 'actions' }, addBtn));
       bar.hidden = true;
       return;
@@ -657,8 +665,7 @@ function keyEditor(e, codesIn) {
         h('thead', {}, h('tr', {}, ['Câu', 'a', 'b', 'c', 'd'].map((t) => h('th', {}, t)))),
         h('tbody', {}, draft.p2.map((_, i) => h('tr', {}, h('td', {}, i + 1), [0, 1, 2, 3].map((j) => tfCell(i, j)))))));
     if (s.p3.on && draft.p3.length) parts.push(partHead('Phần III · Trả lời ngắn', 'p3'),
-      h('div', { class: 'kgrid' }, draft.p3.map((_, i) => inputCell('p3', i))),
-      h('div', { class: 'muted small' }, 'Gõ dấu chấm hay dấu phẩy thập phân đều được, máy lưu là dấu phẩy (2.5 thành 2,5).'));
+      h('div', { class: 'kgrid' }, draft.p3.map((_, i) => inputCell('p3', i))));
     wrap.replaceChildren(
       h('h3', {}, 'Xem, sửa và tự nhập đáp án'),
       h('div', { class: 'codebar' },
@@ -667,9 +674,6 @@ function keyEditor(e, codesIn) {
           addBtn,
           h('button', { onclick: renameCode }, 'Đổi mã'),
           h('button', { class: 'danger', onclick: deleteCode }, 'Xoá mã'))),
-      h('div', { class: 'muted small' }, isNew
-        ? `Mã đề ${code} mới: chạm từng ô để nhập đáp án, hoặc bấm Gõ nhanh cả phần. Nhập xong bấm Lưu đáp án.`
-        : 'Chạm vào ô để sửa. Sửa xong bấm Lưu đáp án, các bài đã chấm của mã đề này sẽ được chấm lại.'),
       ...parts, bar);
     refreshBar();
   }
@@ -952,10 +956,8 @@ async function resultsTab(e, body) {
   list.forEach((x) => { if (!/[-*]/.test(x.sbd)) seen[x.sbd] = (seen[x.sbd] || 0) + 1; });
   const dup = (x) => seen[x.sbd] > 1;
   put(body, 
-    h('div', { class: 'row' }, h('span', {}, `${list.length} bài`, nReview ? h('b', { class: 'warnText' }, ` · ${nReview} bài cần xem lại`) : ''),
-      h('button', { class: 'primary', onclick: () => exportXlsx(e, list), disabled: !list.length }, 'Xuất Excel')),
-    list.length ? h('div', { class: 'row' },
-      h('span', { class: 'muted' }, 'Đọc lại ảnh các phiếu đã chấm bằng cách nhận diện mới nhất. Chỗ thầy đã tự sửa được giữ nguyên. ', h('span', { class: 'small' }, `Bản đang dùng: ${VERSION}`)),
+    h('div', {}, `${list.length} bài`, nReview ? h('b', { class: 'warnText' }, ` · ${nReview} bài cần xem lại`) : ''),
+    list.length ? h('div', { class: 'actions two' },
       h('button', { onclick: async (ev) => {
         const btn = ev.currentTarget; btn.disabled = true;
         // Đọc lại bằng cách nhận diện mới nhất: nếu máy chủ đã có bản mới thì lên bản đó trước.
@@ -972,9 +974,7 @@ async function resultsTab(e, body) {
         const r = await rereadAll(e, (i, n) => { btn.textContent = `Đang đọc ${i + 1}/${n}…`; });
         toast(`Đã đọc lại ${r.done} phiếu, ${r.changed} phiếu có thay đổi` + (r.failed ? `, ${r.failed} phiếu không đọc lại được` : ''), 4000);
         body.innerHTML = ''; resultsTab(e, body);
-      } }, 'Đọc lại phiếu')) : null,
-    list.length ? h('div', { class: 'row' },
-      h('span', { class: 'muted' }, 'Tải về một tệp PDF có ảnh gốc các phiếu đã lưu và kết quả máy đọc, để gửi cho Claude đưa vào bộ phiếu kiểm tra.'),
+      } }, 'Đọc lại phiếu'),
       h('button', { onclick: async (ev) => {
         const btn = ev.currentTarget; btn.disabled = true; btn.textContent = 'Đang tạo tệp…';
         try {
@@ -983,8 +983,7 @@ async function resultsTab(e, body) {
         } catch (err) { toast('Không tạo được tệp: ' + (err.message || err), 5000); }
         btn.disabled = false; btn.textContent = 'Xuất bộ kiểm tra';
       } }, 'Xuất bộ kiểm tra')) : null,
-    list.length ? h('div', { class: 'row' },
-      h('span', { class: 'muted' }, 'Tải về một tệp PDF các bài đã chấm, mỗi trang là ảnh cả phiếu có khoanh đúng, sai và điểm, để lưu hay gửi học sinh.'),
+    list.length ? h('div', { class: 'actions two' },
       h('button', { onclick: async (ev) => {
         const btn = ev.currentTarget; btn.disabled = true;
         try {
@@ -993,7 +992,8 @@ async function resultsTab(e, body) {
           toast(`Đã tạo tệp PDF ${r.pages} bài đã chấm` + (r.missing ? `, ${r.missing} phiếu mất ảnh nên không có trong tệp` : ''), 4000);
         } catch (err) { toast('Không tạo được tệp: ' + (err.message || err), 5000); }
         btn.disabled = false; btn.textContent = 'Xuất bài đã chấm';
-      } }, 'Xuất bài đã chấm')) : null,
+      } }, 'Xuất bài đã chấm'),
+      h('button', { class: 'primary', onclick: () => exportXlsx(e, list) }, 'Xuất Excel')) : null,
     Object.values(seen).some((v) => v > 1) ? h('div', { class: 'warn' }, 'Có số báo danh bị trùng. Có thể một phiếu được chụp hai lần, hoặc học sinh tô nhầm số báo danh.') : null,
     list.length ? h('table', { class: 'results' },
       h('thead', {}, h('tr', {}, ['#', 'Họ tên (ảnh)', 'Mã đề', 'Điểm', ''].map((t) => h('th', {}, t)))),
