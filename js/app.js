@@ -78,8 +78,47 @@ function reloadForUpdate(target) {
   // Chống tải lại liên tục khi máy chủ chưa kịp đưa đủ tệp mới: mỗi bản chỉ tự tải lại một lần.
   if (sess.get('dtm-reload-for') === target) return false;
   sess.set('dtm-reload-for', target);
-  location.reload();
+  // Chờ bộ lưu ngoại tuyến (service worker) của bản mới cài xong rồi mới tải lại. Tải lại giữa chừng thì
+  // trên iPhone bộ lưu cũ có thể bị tắt khi đang đưa tệp, làm trang mất tệp giao diện (css) như bản 29.
+  toast('Đang cập nhật DT Maker…', 8000);
+  waitNewWorker(8000).then(() => location.reload());
   return true;
+}
+
+// Chờ service worker mới (nếu đang cài) chuyển sang chạy, tối đa ms mili giây.
+async function waitNewWorker(ms) {
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const sw = reg && (reg.installing || reg.waiting);
+    if (!sw) return;
+    await new Promise((res) => {
+      const t = setTimeout(res, ms);
+      const done = () => { if (sw.state === 'activated' || sw.state === 'redundant') { clearTimeout(t); res(); } };
+      sw.addEventListener('statechange', done);
+      done();
+    });
+  } catch {}
+}
+
+// Trang tải xong mà tệp giao diện (css/app.css) không vào được: tải lại tệp đó một lần, vẫn không được
+// thì tải lại cả trang một lần. Nhận biết qua biến màu --pri khai báo đầu tệp css.
+function cssOk() { return !!getComputedStyle(document.documentElement).getPropertyValue('--pri').trim(); }
+function ensureCss() {
+  if (cssOk()) { sess.del('dtm-css-reload'); return; }
+  if (document.querySelector('link[data-css-fix]')) return;
+  const link = document.createElement('link');
+  link.rel = 'stylesheet';
+  link.dataset.cssFix = '1';
+  link.href = `css/app.css?r=${Date.now()}`;
+  const after = () => {
+    if (cssOk()) { sess.del('dtm-css-reload'); return; }
+    if (sess.get('dtm-css-reload')) return;
+    sess.set('dtm-css-reload', '1');
+    location.reload();
+  };
+  link.addEventListener('load', () => setTimeout(after, 50));
+  link.addEventListener('error', after);
+  document.head.append(link);
 }
 
 async function checkUpdate(manual = false) {
@@ -114,6 +153,7 @@ if (location.protocol === 'https:') {
   window.addEventListener('online', () => checkUpdate());
   setInterval(() => checkUpdate(), 30 * 60 * 1000);
 }
+window.addEventListener('load', ensureCss);
 // Vừa lên bản mới thì báo một dòng.
 window.addEventListener('load', () => {
   if (sess.get('dtm-reload-for') === VERSION) {
