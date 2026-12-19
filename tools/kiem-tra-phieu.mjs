@@ -4,6 +4,8 @@
 //
 //   node tools/kiem-tra-phieu.mjs [thư-mục]          so với kết quả đã khoá
 //   node tools/kiem-tra-phieu.mjs --ghi [thư-mục]    ghi kết quả cho ảnh MỚI thêm (không bao giờ ghi đè ảnh cũ)
+//   node tools/kiem-tra-phieu.mjs --ghi-lai=<tiền tố> ghi lại kết quả các ảnh có tên bắt đầu bằng tiền tố,
+//        chỉ khi thầy đã duyệt cách đọc mới của loại phiếu đó; không bao giờ ghi lại ảnh phiếu TNMaker (đã khoá).
 //
 // Thư mục mặc định: biến DTM_BO_KIEM_TRA, nếu không có thì /mnt/project-files/kiem-tra-phieu.
 // Trong thư mục: anh/<tên>.png (ảnh xám 8 bit, đúng ảnh máy nhận), ket-qua/<tên>.json (kết quả đã khoá),
@@ -18,6 +20,9 @@ import { readGrayPng } from './png-gray.mjs';
 
 const args = process.argv.slice(2);
 const write = args.includes('--ghi');
+const reArg = args.find((a) => a.startsWith('--ghi-lai='));
+const rewrite = reArg ? reArg.slice('--ghi-lai='.length) : null;
+if (rewrite === '') { console.error('--ghi-lai cần tiền tố tên ảnh'); process.exit(2); }
 const dir = args.find((a) => !a.startsWith('--')) || process.env.DTM_BO_KIEM_TRA || '/mnt/project-files/kiem-tra-phieu';
 if (!fs.existsSync(path.join(dir, 'anh'))) {
   console.error(`Không thấy bộ phiếu kiểm tra ở ${dir}. Không được đưa bản mới lên khi chưa chạy bộ này.`);
@@ -85,6 +90,13 @@ for (const f of files) {
   const formId = info.loai || DEFAULT_FORM;
   const got = readOne(path.join(dir, 'anh', f), formId);
   const kq = path.join(dir, 'ket-qua', name + '.json');
+  if (rewrite && name.startsWith(rewrite)) {
+    if (formId === 'tnmaker2025') { console.error(`${name}: phiếu TNMaker đã khoá, không ghi lại`); process.exit(2); }
+    fs.writeFileSync(kq, JSON.stringify({ loai: formId, ...got }, null, 1) + '\n');
+    added++;
+    console.log(`${name}: đã ghi lại kết quả (mã đề ${got.process.made ?? '-'})`);
+    continue;
+  }
   if (!fs.existsSync(kq)) {
     if (write) {
       fs.writeFileSync(kq, JSON.stringify({ loai: formId, ...got }, null, 1) + '\n');

@@ -414,6 +414,161 @@ function makeCorrection(meas) {
   };
 }
 
+// ---------------------------------------------------------------- dò vòng tròn in sẵn
+
+// Mọi ô trên phiếu (toạ độ khuôn), chia nhóm theo bảng in (ô cùng bảng lệch gần như nhau khi giấy cong).
+function allBubbles(tpl) {
+  const out = [];
+  const add = (u, v, g) => out.push({ u, v, g });
+  for (const x of tpl.sbd.x) for (const y of tpl.sbd.y) add(x, y, 'sbd');
+  for (const x of tpl.made.x) for (const y of tpl.made.y) add(x, y, 'made');
+  tpl.p1.forEach((q, i) => q.x.forEach((x) => add(x, q.y, 'p1:' + Math.floor(i / 10))));
+  tpl.p2.forEach((q, i) => q.forEach((it) => it.x.forEach((x) => add(x, it.y, 'p2:' + Math.floor(i / 2)))));
+  tpl.p3.forEach((q, i) => {
+    add(q.minus.x, q.minus.y, 'p3:' + i);
+    q.comma.x.forEach((x) => add(x, q.comma.y, 'p3:' + i));
+    q.x.forEach((x) => q.digitsY.forEach((y) => add(x, y, 'p3:' + i)));
+  });
+  return out;
+}
+
+const bkey = (u, v) => `${Math.round(u * 1e5)},${Math.round(v * 1e5)}`;
+
+// Phiếu của Bộ chỉ có dấu đen ở hai mép, nên chỗ giấy cong giữa phiếu (chụp phiếu không phẳng) lệch xa chỗ
+// nội suy từ dấu. Dò lại từng ô theo chính vòng tròn in sẵn: vòng in tối hơn giấy ngay ngoài nó, kể cả khi ô
+// đã tô. Mỗi ô lấy độ lệch chung của các ô gần nó trong cùng bảng (một ô lẻ có thể bị vết bút làm nhiễu).
+// Trả về Map khoá ô -> [dx, dy] px, cộng thêm vào độ lệch đo từ dấu.
+function snapBubbles(rimg, tpl, toPx, corr, r) {
+  const { w, h, data } = rimg;
+  const px = (x, y) => {
+    const xi = x | 0, yi = y | 0;
+    if (xi < 0 || yi < 0 || xi >= w - 1 || yi >= h - 1) return 255;
+    const fx = x - xi, fy = y - yi, i = yi * w + xi;
+    const a = data[i] + (data[i + 1] - data[i]) * fx, b = data[i + w] + (data[i + w + 1] - data[i + w]) * fx;
+    return a + (b - a) * fy;
+  };
+  const N = 28;
+  // Vòng so sánh ngoài ô: bảng số báo danh, mã đề kẻ ô sát vòng tròn (nửa ô rộng 1,35 bán kính) nên lấy gần hơn.
+  const ring = [], outWide = [], outNear = [];
+  for (let k = 0; k < N; k++) {
+    const a = k / N * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a);
+    ring.push([c * r, sn * r]);
+    outWide.push([c * r * 1.45, sn * r * 1.45]);
+    outNear.push([c * r * 1.22, sn * r * 1.22]);
+  }
+  const S = Math.max(3, Math.round(r * 1.6));
+  const side = 2 * S + 1;
+  const bs = allBubbles(tpl).map((b) => {
+    const [x0, y0] = toPx(b.u, b.v);
+    const [cx, cy] = corr(b.u, b.v);
+    return { ...b, x: x0 + cx, y: y0 + cy };
+  });
+  // Điểm khớp vòng tròn tại mọi độ lệch trong khung ±S quanh chỗ đoán của từng ô.
+  for (const b of bs) {
+    const G = new Float32Array(side * side);
+    const out = b.g === 'sbd' || b.g === 'made' ? outNear : outWide;
+    for (let dy = -S; dy <= S; dy++) for (let dx = -S; dx <= S; dx++) {
+      const x = b.x + dx, y = b.y + dy;
+      let sr = 0, so = 0;
+      for (let k = 0; k < N; k++) { sr += px(x + ring[k][0], y + ring[k][1]); so += px(x + out[k][0], y + out[k][1]); }
+      G[(dy + S) * side + dx + S] = (so - sr) / N;
+    }
+    b.G = G;
+  }
+  const res = new Map();
+  const R2 = (r * 6.5) ** 2;
+  const groups = new Map();
+  for (const b of bs) { if (!groups.has(b.g)) groups.set(b.g, []); groups.get(b.g).push(b); }
+  // Tìm độ lệch tốt nhất của một nhóm ô trong khung [x0..x1] × [y0..y1], ưu tiên độ lệch nhỏ.
+  const search = (nb, x0, x1, y0, y1, pen) => {
+    let best = -1e9, bdx = 0, bdy = 0, zero = null;
+    for (let dy = y0; dy <= y1; dy++) for (let dx = x0; dx <= x1; dx++) {
+      const j = (dy + S) * side + dx + S;
+      let t = 0;
+      for (const o of nb) t += o.G[j];
+      t /= nb.length;
+      if (dx === x0 + (x1 - x0) / 2 && dy === y0 + (y1 - y0) / 2) zero = t;
+      const sc = t - pen * Math.hypot(dx, dy) / S;
+      if (sc > best) { best = sc; bdx = dx; bdy = dy; }
+    }
+    return { best, bdx, bdy, zero };
+  };
+  // Bảng số báo danh in vòng tròn kép mờ (khó dò) và nằm sát bảng mã đề, nên dời theo bảng mã đề.
+  const order = [...groups.keys()].sort((a, b) => (a === 'sbd') - (b === 'sbd'));
+  const shift = {};
+  for (const g of order) {
+    const list = groups.get(g);
+    // Bước 1: cả bảng dời chung một độ lệch (bảng mã đề có kẻ ô và số in trong ô, dễ nhầm nếu dò từng ô riêng).
+    let gx = 0, gy = 0, ok = false;
+    if (g === 'sbd' && shift.made) { [gx, gy] = shift.made; ok = true; } else {
+      const all = search(list, -S, S, -S, S, 0.6);
+      ok = all.best >= 3 && all.best > all.zero + 0.5;
+      if (ok) { gx = all.bdx; gy = all.bdy; shift[g] = [gx, gy]; }
+    }
+    // Bước 2: từng ô chỉnh thêm một chút theo các ô gần nó (giấy cong làm bảng méo dần).
+    const L = g === 'sbd' || g === 'made' ? 0 : Math.max(2, Math.round(r * 0.5));
+    for (const b of list) {
+      let dx = gx, dy = gy;
+      if (L && ok) {
+        const nb = list.filter((o) => (o.x - b.x) ** 2 + (o.y - b.y) ** 2 <= R2);
+        const x0 = Math.max(-S, gx - L), x1 = Math.min(S, gx + L), y0 = Math.max(-S, gy - L), y1 = Math.min(S, gy + L);
+        const loc = search(nb, x0, x1, y0, y1, 0.3);
+        dx = loc.bdx; dy = loc.bdy;
+      }
+      res.set(bkey(b.u, b.v), [dx, dy]);
+    }
+  }
+  // Bảng số báo danh: vòng tròn in mờ và kép nên không dò theo vòng được. Lấy hình các ô trống của bảng mã
+  // đề (cùng chữ số in, cùng cỡ) làm mẫu cho từng hàng, rồi dò từng cột số báo danh cho khớp mẫu nhất.
+  const md = groups.get('made'), sb = groups.get('sbd');
+  if (md && sb && shift.made) {
+    const nRow = tpl.made.y.length, nMd = tpl.made.x.length, P = Math.round(r * 1.25), step = 2;
+    const offs = [];
+    for (let yy = -P; yy <= P; yy += step) for (let xx = -P; xx <= P; xx += step) offs.push([xx, yy]);
+    // mẫu hàng k: trung vị theo các cột mã đề (ô học sinh tô chỉ là một trong bốn cột nên bị loại)
+    const tplRow = [];
+    for (let k = 0; k < nRow; k++) {
+      const cells = [];
+      for (let c = 0; c < nMd; c++) { const b = md[c * nRow + k]; const o = res.get(bkey(b.u, b.v)); cells.push([b.x + o[0], b.y + o[1]]); }
+      tplRow.push(offs.map(([xx, yy]) => median(cells.map(([x, y]) => px(x + xx, y + yy)))));
+    }
+    const nSb = tpl.sbd.x.length, L2 = Math.max(3, Math.round(r * 0.9));
+    for (let c = 0; c < nSb; c++) {
+      const col = sb.slice(c * nRow, c * nRow + nRow);
+      let best = Infinity, bx = shift.made[0], by = shift.made[1];
+      for (let dy = shift.made[1] - L2; dy <= shift.made[1] + L2; dy++) for (let dx = shift.made[0] - L2; dx <= shift.made[0] + L2; dx++) {
+        // So từng ô với mẫu cùng hàng (sau khi trừ độ sáng trung bình), lấy trung vị các hàng để ô đã tô không làm lệch.
+        const errs = col.map((b, k) => {
+          const t = tplRow[k];
+          let mv = 0, mt = 0;
+          const v = offs.map(([xx, yy], j) => { const q = px(b.x + dx + xx, b.y + dy + yy); mv += q; mt += t[j]; return q; });
+          mv /= v.length; mt /= v.length;
+          let e = 0;
+          for (let j = 0; j < v.length; j++) { const d = (v[j] - mv) - (t[j] - mt); e += d * d; }
+          return e / v.length;
+        });
+        const e = median(errs) + 0.3 * Math.hypot(dx - shift.made[0], dy - shift.made[1]);
+        if (e < best) { best = e; bx = dx; by = dy; }
+      }
+      for (const b of col) res.set(bkey(b.u, b.v), [bx, by]);
+    }
+  }
+  return res;
+}
+
+// Độ lệch tại điểm (u, v) bất kỳ: của ô trùng chỗ, hay trung bình các ô gần nhất (cho khung cắt ảnh).
+function snapAt(snap, tpl) {
+  const bs = allBubbles(tpl);
+  return (u, v) => {
+    const k = snap.get(bkey(u, v));
+    if (k) return k;
+    const d = bs.map((b) => ({ b, d: (b.u - u) ** 2 + ((b.v - v) * 1.45) ** 2 })).sort((a, c) => a.d - c.d).slice(0, 4);
+    let sw = 0, sx = 0, sy = 0;
+    for (const { b, d: dd } of d) { const o = snap.get(bkey(b.u, b.v)) || [0, 0]; const wt = 1 / (dd + 1e-5); sw += wt; sx += o[0] * wt; sy += o[1] * wt; }
+    return [sx / sw, sy / sw];
+  };
+}
+
 // ---------------------------------------------------------------- đo độ đậm
 
 const GLARE_WEIGHT = 2;
@@ -591,8 +746,10 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
   const rect = rectify(img, corners, tpl, 1200);
   const { toPx, scale } = rect;
   const meas = measureMarkers(rect.img, tpl, toPx, scale);
-  const corr = makeCorrection(meas);
+  const mcorr = makeCorrection(meas);
   const r = tpl.bubbleR * scale;
+  const sAt = snapAt(snapBubbles(rect.img, tpl, toPx, mcorr, r), tpl);
+  const corr = (u, v) => { const a = mcorr(u, v), b = sAt(u, v); return [a[0] + b[0], a[1] + b[1]]; };
   const pos = (u, v) => {
     const [x, y] = toPx(u, v);
     const [dx, dy] = corr(u, v);
@@ -645,8 +802,40 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
     });
     return s;
   };
-  const sbdStr = readDigits(sbd, 'sbd');
-  const madeStr = readDigits(made, 'made');
+  // Ô số báo danh, mã đề của phiếu Bộ có in chữ số bên trong (số 8 đậm hơn số 1), nên ô trống cũng có độ đậm
+  // khác nhau theo hàng. So từng ô với mức chung của cùng hàng ở cả 12 cột (gần như luôn trống) rồi chọn trong cột.
+  // Mức chung từng hàng lấy theo bảng số báo danh (8 cột, gần như luôn trống, cùng kiểu chữ số in trong ô).
+  const rowBaseD = tpl.made.y.map((_, k) => median(sbd.map((c) => c[k].fill)));
+  const readDigitsRel = (cols, part) => {
+    let s = '';
+    cols.forEach((col, ci) => {
+      // Số báo danh: trừ thêm mức chung của chính cột (cột sát mép bảng hay tối hơn cả cột).
+      const res0 = col.map((b, k) => b.fill - rowBaseD[k]), cm = part === 'sbd' ? median(res0) : 0;
+      const res = res0.map((v) => v - cm);
+      // Bảng số báo danh in vòng kép mờ, ô trống có khi nhỉnh tới 0,2: chỉ nhận ô tô rõ.
+      if (part === 'sbd') {
+        const idx = res.map((v, k) => k).sort((a, b) => res[b] - res[a]);
+        const r1 = res[idx[0]], r2 = Math.max(res[idx[1]], 0.02);
+        if (r1 >= 0.25 && r1 >= 2.5 * r2) s += String(idx[0]);
+        else if (r1 >= 0.25) { flags.push({ part, col: ci, reason: 'Tô nhiều ô' }); s += '*'; }
+        else s += '-';
+        return;
+      }
+      const idx = res.map((v, k) => k).sort((a, b) => res[b] - res[a]);
+      const r1 = res[idx[0]], r2 = Math.max(res[idx[1]], 0.02);
+      // Một ô nổi hẳn so với ô thứ hai của cột, hoặc nổi vừa phải mà đậm cỡ nửa nét tô Phần I của chính phiếu này.
+      if ((r1 >= 0.1 && r1 >= 2.8 * r2) || (r1 >= 0.45 * cal.gap && r1 >= 1.6 * r2)) { s += String(idx[0]); return; }
+      if (r1 < 0.06) { s += '-'; return; }
+      flags.push({ part, col: ci, reason: r1 >= 0.18 ? 'Tô nhiều ô' : 'Có vết mờ, không rõ đã tô ô nào' });
+      s += r1 >= 0.18 ? '*' : '-';
+    });
+    return s;
+  };
+  const nf = flags.length;
+  let sbdStr = readDigitsRel(sbd, 'sbd');
+  // Học sinh không tô số báo danh (thường gặp khi kiểm tra ở lớp): không báo các vết mờ trong bảng số báo danh.
+  if (!/[0-9]/.test(sbdStr)) { flags.length = nf; sbdStr = '-'.repeat(sbd.length); }
+  const madeStr = readDigitsRel(made, 'made');
 
   const ans1 = p1.map((q, i) => {
     const d = decideBubbles(q, cal);
@@ -718,6 +907,23 @@ export function readSheet(img, corners, tpl, counts = { p1: 40, p2: 8, p3: 6 }) 
         const m = sorted[sorted.length >> 1];
         const r1 = sorted[sorted.length - 1] - m, r2 = sorted[sorted.length - 2] - m;
         if (r1 >= cal.relLo && r1 >= 3 * Math.max(r2, 0.015)) d = { value: fills.indexOf(sorted[sorted.length - 1]), flag: false };
+      }
+      // Nhiều học sinh tô dấu phẩy và chữ số ngay sau nó trong cùng một cột (ô dấu phẩy nằm ngay trên các ô
+      // chữ số của cột đó): cột có đúng hai ô đậm là ô dấu phẩy và một ô chữ số thì đọc là "," rồi chữ số.
+      let pair = null;
+      if ((c === 1 || c === 2) && (d.value === -2 || d.flag)) {
+        const fills = col.map((b) => b.fill);
+        const on = fills.map((f, k) => k).filter((k) => fills[k] >= cal.T);
+        if (on.length === 2 && on[0] === 0) {
+          const rest = fills.filter((f, k) => k !== 0 && k !== on[1]);
+          if (Math.max(...rest) < cal.lo && Math.min(fills[0], fills[on[1]]) - Math.max(...rest) >= cal.gap * 0.4) pair = on[1] - 1;
+        }
+      }
+      if (pair != null) {
+        if (gapSeen) gapSeen = false;
+        used.push(c, c);
+        s += ',' + pair;
+        return;
       }
       if (d.flag) reasons.push(d.reason);
       let ch = '';
@@ -882,5 +1088,7 @@ export function bubbleCenters(tpl, w, h, n = { p1: 40, p2: 8, p3: 6 }, corr = nu
 export function sheetCorrection(tpl, img) {
   const span = 1 + 2 * MARGIN;
   const toPx = (u, v) => [(u + MARGIN) / span * img.w, (v + MARGIN) / span * img.h];
-  return makeCorrection(measureMarkers(img, tpl, toPx, img.w / span));
+  const mcorr = makeCorrection(measureMarkers(img, tpl, toPx, img.w / span));
+  const sAt = snapAt(snapBubbles(img, tpl, toPx, mcorr, tpl.bubbleR * img.w / span), tpl);
+  return (u, v) => { const a = mcorr(u, v), b = sAt(u, v); return [a[0] + b[0], a[1] + b[1]]; };
 }
