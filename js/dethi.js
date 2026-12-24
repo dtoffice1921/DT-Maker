@@ -8,58 +8,71 @@
 //     codes: { '1202': { p1: [{ q, o: [..4] } | null, ...], p2: [...], p3: [{ q }] } } }
 //   q: số câu (từ 0) trong mã ref; o[j]: phương án (ý) thứ j của mã này là phương án thứ o[j] trong mã ref.
 import { unzip } from './xlsx.js';
+import { OPEN, SEP, CLOSE, scan, attr, unesc, clean, symbolChar, script, mathText, tree, plain, cut, draw } from './congthuc.js';
 import { p1Letters, parseNum } from './scoring.js';
 
 const PARTS = ['p1', 'p2', 'p3'];
-const unesc = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
-  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&#x([0-9a-f]+);/gi, (_, x) => String.fromCodePoint(parseInt(x, 16)))
-  .replace(/&amp;/g, '&');
+export const MAP_V = 2; // cách ghi nội dung câu trong e.map: từ 2 trở đi công thức giữ nguyên cấu trúc
 
 // ------------------------------------------------------------------ Word -> chữ
 
 // Hình (và công thức MathType, vốn lưu dưới dạng hình) ghi thành ⟦mã⟧, mã lấy theo nội dung tệp hình.
+// Công thức của Word ghi theo js/congthuc.js.
 const PIC = /⟦[^⟧]*⟧/g;
 const END = '\u0001'; // hết một phần (section) của tệp Word
 
-const TOKEN = new RegExp([
-  '<w:t(?:\\s[^>]*)?>([^<]*)</w:t>', // 1: chữ
-  '<m:t(?:\\s[^>]*)?>([^<]*)</m:t>', // 2: chữ trong công thức
-  '<w:vertAlign w:val="(superscript|subscript|baseline)"', // 3
-  '<(?:a:blip|v:imagedata)\\b[^>]*?\\br:(?:embed|id|link)="([^"]+)"', // 4: hình
-  '<w:sym\\b[^>]*?w:char="([0-9A-Fa-f]+)"', // 5: kí hiệu
-  '<w:(?:footer|header)Reference\\b[^>]*?r:id="([^"]+)"', // 6
-  '(<w:r(?=[ >]))', // 7: mở một đoạn chữ mới
-  '(<m:den>)', '(<m:sup>)', '(<m:sub>)', '(<m:rad>)', // 8 9 10 11
-  '(<w:tab/>)', // 12
-  '(<w:br/>|<w:br\\s[^>]*>|<w:cr/>|</w:p>)', // 13
-  '(</w:sectPr>)', // 14
-  '<m:acc>(?:<m:accPr>(?:<m:chr m:val="([^"]*)"/>)?)?', '(</m:acc>)', // 15 16: dấu trên đầu chữ (mũi tên vectơ, gạch ngang...)
-].join('|'), 'g');
-
 function xmlToText(xml, relKey, relCodes) {
-  // Khung chữ, hình ghi hai lần cho Word cũ và Word mới: bỏ bản cho Word cũ.
-  const src = xml.includes('<mc:Fallback') ? xml.replace(/<mc:Fallback\b[^>]*>[\s\S]*?<\/mc:Fallback>/g, '') : xml;
   const out = [];
-  let va = '', refs = [];
-  const marks = []; // dấu trên đầu của các công thức đang mở, ghi ra sau chữ: F⃗
-  for (const m of src.matchAll(TOKEN)) {
-    if (m[1] !== undefined) { if (m[1]) { out.push(va, unesc(m[1])); va = ''; } }
-    else if (m[2] !== undefined) out.push(unesc(m[2]));
-    else if (m[3]) va = m[3] === 'superscript' ? '^' : m[3] === 'subscript' ? '_' : '';
-    else if (m[4]) out.push(`⟦${relKey(m[4])}⟧`);
-    else if (m[5]) out.push(`{${m[5].toLowerCase()}}`);
-    else if (m[6]) refs.push(m[6]);
-    else if (m[7]) va = '';
-    else if (m[8]) out.push('/');
-    else if (m[9]) out.push('^');
-    else if (m[10]) out.push('_');
-    else if (m[11]) out.push('√');
-    else if (m[12]) out.push('\t');
-    else if (m[13]) out.push('\n');
-    else if (m[16]) out.push(marks.pop() || '');
-    else if (m[14]) { out.push(END + (refs.map(relCodes).find(Boolean) || '') + END); refs = []; }
-    else marks.push(unesc(m[15] ?? '\u0302'));
-  }
+  let va = '', refs = [], inText = false, skip = 0, last = '', afterMath = false;
+  let math = null; // các thẻ đang mở trong công thức, từ m:oMath trở vào
+  const put = (t) => { if (t) { out.push(t); last = t[t.length - 1]; afterMath = false; } };
+  scan(xml, {
+    open(n, a) {
+      if (n === 'mc:Fallback') { skip++; return; } // khung chữ, hình ghi hai lần cho Word cũ và Word mới: bỏ bản cho Word cũ
+      if (skip) return;
+      if (math) { const x = { n, a, c: [], t: '' }; math[math.length - 1].c.push(x); math.push(x); return; }
+      switch (n) {
+        case 'm:oMath': math = [{ n, a, c: [], t: '' }]; break;
+        case 'w:r': va = ''; break;
+        case 'w:t': inText = true; break;
+        case 'w:vertAlign': va = attr(a, 'w:val') || ''; break;
+        case 'a:blip': case 'v:imagedata': { const id = attr(a, 'r:embed') || attr(a, 'r:id') || attr(a, 'r:link'); if (id) put(`⟦${relKey(id)}⟧`); break; }
+        case 'w:sym': put(/symbol/i.test(attr(a, 'w:font') || 'symbol') ? symbolChar(parseInt(attr(a, 'w:char') || '0', 16)) : '·'); break;
+        case 'w:footerReference': case 'w:headerReference': refs.push(attr(a, 'r:id')); break;
+        case 'w:tab': if (attr(a, 'w:val') === undefined && attr(a, 'w:pos') === undefined) put('\t'); break; // thẻ có w:val là mốc tab của đoạn
+        case 'w:ptab': put('\t'); break;
+        case 'w:br': case 'w:cr': put('\n'); break;
+        case 'w:noBreakHyphen': put('-'); break;
+        default:
+      }
+    },
+    close(n) {
+      if (n === 'mc:Fallback') { skip--; return; }
+      if (skip) return;
+      if (math) {
+        const x = math.pop();
+        if (math.length) return;
+        math = null;
+        const t = mathText(x);
+        // Chữ viết sát công thức ("lực F⃗và"): thêm một khoảng cách cho dễ đọc.
+        if (t && /\p{L}/u.test(last) && !t.startsWith(`${OPEN}s${SEP}`) && /^\p{L}/u.test(plain(t))) put(' ');
+        put(t);
+        afterMath = !!t;
+        return;
+      }
+      if (n === 'w:t') inText = false;
+      else if (n === 'w:p') put('\n');
+      else if (n === 'w:sectPr') { put(END + (refs.map(relCodes).find(Boolean) || '') + END); refs = []; }
+    },
+    text(t) {
+      if (skip) return;
+      if (math) { const x = math[math.length - 1]; if (x.n === 'm:t') x.t += clean(unesc(t)); return; }
+      if (!inText) return;
+      const c = clean(unesc(t));
+      if (afterMath && /^\p{L}/u.test(c)) put(' ');
+      put(va === 'superscript' ? script('', '', c) : va === 'subscript' ? script('', c, '') : c);
+    },
+  });
   return out.join('').normalize('NFC').replace(/\u00a0/g, ' ');
 }
 
@@ -110,21 +123,35 @@ const QUESTION = /(?:^|\n)[ \t]*Câu\s*(\d{1,3})\s*[.:)]?[ \t]*/gi;
 const PART = /(?:^|\n)[ \t]*PH[ẦA]N\s+(IV|III|II|I|[1-4])(?![\p{L}\d])/giu;
 const PARTNO = { I: 1, II: 2, III: 3, IV: 4, 1: 1, 2: 2, 3: 3, 4: 4 };
 
-// Tìm 4 nhãn liên tiếp (A. B. C. D. hoặc a) b) c) d)), lấy bộ nhãn cuối cùng trong câu.
-function labels(t, letters) {
-  for (const lead of ['(?:^|[\\n\\t]) *', '(?:^|\\s)']) {
+// Che phần nằm trong công thức (giữ nguyên độ dài) để không nhầm chữ trong công thức với nhãn câu, nhãn phương án.
+function mask(s) {
+  if (!s.includes(OPEN)) return s;
+  let deep = 0, out = '';
+  for (const c of s.split('')) {
+    if (c === OPEN) deep++;
+    out += deep ? CLOSE : c;
+    if (c === CLOSE) deep--;
+  }
+  return out;
+}
+
+// Tìm 4 nhãn liên tiếp (A. B. C. D. hoặc a) b) c) d)), lấy bộ nhãn cuối cùng trong câu. Thường nhãn đứng đầu dòng hay
+// sau dấu tab; sau đó mới thử nhãn sau khoảng cách, cuối cùng là nhãn viết dính vào phương án trước ("9 m/s².C. 2 m/s²").
+function labels(s, letters) {
+  const t = mask(s);
+  for (const lead of ['(?:^|[\\n\\t]) *', '(?:^|\\s)', `(?:^|[\\s.;,)${CLOSE}])`]) {
     let end = t.length;
     const at = [];
     for (let i = 3; i >= 0; i--) {
-      const re = new RegExp(`${lead}${letters[i]}[ ]?[.)][ \\t]*`, 'g');
+      const re = new RegExp(`(${lead})${letters[i]}[ ]?[.)][ \\t]*`, 'g');
       let hit = null;
       for (const m of t.matchAll(re)) { if (m.index + m[0].length > end) break; hit = m; }
       if (!hit) break;
-      at.unshift([hit.index, hit.index + hit[0].length]);
-      end = hit.index;
+      at.unshift([hit.index + hit[1].length, hit.index + hit[0].length]);
+      end = at[0][0];
     }
     if (at.length === 4) {
-      return { stem: t.slice(0, at[0][0]), opts: at.map((a, i) => t.slice(a[1], i < 3 ? at[i + 1][0] : undefined)) };
+      return { stem: s.slice(0, at[0][0]), opts: at.map((a, i) => s.slice(a[1], i < 3 ? at[i + 1][0] : undefined)) };
     }
   }
   return null;
@@ -132,8 +159,8 @@ function labels(t, letters) {
 
 export function parseExam(text) {
   const out = { p1: [], p2: [], p3: [] };
-  const cut = /\n[\s\-–—_.*]*H[ẾE]T[\s\-–—_.*]*(?=\n|$)/i.exec(text);
-  const t = cut ? text.slice(0, cut.index) : text;
+  const het = /\n[\s\-–—_.*]*H[ẾE]T[\s\-–—_.*]*(?=\n|$)/i.exec(text);
+  const full = het ? text.slice(0, het.index) : text, t = mask(full);
   const marks = [];
   for (const m of t.matchAll(PART)) marks.push({ at: m.index, end: m.index, part: PARTNO[m[1].toUpperCase()] });
   for (const m of t.matchAll(QUESTION)) marks.push({ at: m.index, end: m.index + m[0].length, n: +m[1] });
@@ -143,7 +170,7 @@ export function parseExam(text) {
   marks.forEach((k, i) => {
     if (k.part) { part = k.part; return; }
     if (part === 4) return;
-    const body = t.slice(k.end, i + 1 < marks.length ? marks[i + 1].at : undefined);
+    const body = full.slice(k.end, i + 1 < marks.length ? marks[i + 1].at : undefined);
     const abcd = part !== 2 && part !== 3 ? labels(body, 'ABCD') : null;
     const items = part !== 1 && part !== 3 && !abcd ? labels(body, 'abcd') : null;
     const p = part ? `p${part}` : abcd ? 'p1' : items ? 'p2' : 'p3';
@@ -192,7 +219,7 @@ export function buildMap(exams) {
   // Hai câu giống hệt nhau (hay hai phương án giống hệt nhau, như phương án chỉ có hình mà tệp không giữ hình)
   // thì không biết câu nào ứng với câu nào: để trống, không đoán.
   const twin = Object.fromEntries(PARTS.map((p) => [p, refSig[p].map((s, i) => refSig[p].some((t, j) => j !== i && t === s))]));
-  const map = { ref, qs: {}, codes: {}, twins: PARTS.flatMap((p) => twin[p].map((t, i) => (t ? `${p}:${i}` : '')).filter(Boolean)) };
+  const map = { v: MAP_V, ref, qs: {}, codes: {}, twins: PARTS.flatMap((p) => twin[p].map((t, i) => (t ? `${p}:${i}` : '')).filter(Boolean)) };
   for (const p of PARTS) map.qs[p] = R[p].map((x) => ({ stem: x.stem, ...(x.opts ? { opts: x.opts } : {}) }));
   for (const c of codes) {
     map.codes[c] = {};
@@ -266,8 +293,10 @@ export function checkMap(map, keys) {
   return { codes, total, bad, badQs: [...badQs] };
 }
 
-// Chữ để hiện lên màn hình.
-export function showText(s, max = 0) {
-  const t = String(s || '').replace(PIC, ' [hình] ').replace(/\{[0-9a-f]{4}\}/g, '·').replace(/\s+/g, ' ').trim();
-  return max && t.length > max ? t.slice(0, max).replace(/\s+\S*$/, '') + '…' : t;
+// Nội dung để hiện lên màn hình: các mẩu chữ và công thức đã vẽ. max: rút gọn còn khoảng ngần ấy kí tự.
+function nodes(s, max = 0) {
+  const t = tree(String(s || '').replace(PIC, ' [hình] ').replace(/\s+/g, ' ').trim());
+  return max ? cut(t, max) : t;
 }
+export const showNodes = (s, max = 0) => draw(nodes(s, max));
+export const showText = (s, max = 0) => plain(nodes(s, max));

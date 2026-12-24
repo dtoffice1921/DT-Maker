@@ -9,7 +9,7 @@ import { SheetCamera, dropKept, hasKept } from './camera.js';
 import { FORMS, formOf, DEFAULT_FORM } from './phieu/index.js';
 import { exportTestSet, exportMarked } from './bokiemtra.js';
 import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
-import { readExamFiles, checkMap, showText } from './dethi.js';
+import { readExamFiles, checkMap, showNodes, MAP_V } from './dethi.js';
 import { byStudent, byQuestion, usedCodes, content, worstFirst, WEAK } from './phantich.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -1187,6 +1187,9 @@ function questionBlock(e, list) {
         h('button', { class: 'primary', onclick: () => fileIn.click() }, 'Chọn tệp Đề gộp')) : null,
       A.refs.length && !code && codes.length > 1 ? h('div', { class: 'muted' }, `Số câu ghi theo mã đề ${[...new Set(A.refs)].join(', ')}.`,
         byFile ? h('button', { class: 'link', onclick: () => fileIn.click() }, 'Đổi tệp đề') : null) : null,
+      byFile && E.map.v !== MAP_V ? h('div', { class: 'part anfile' },
+        h('div', {}, 'Tệp Đề gộp của bài này được đọc bằng bản cũ nên công thức, vectơ chưa hiện đúng. Thầy chọn lại tệp đó một lần.'),
+        h('button', { class: 'primary', onclick: () => fileIn.click() }, 'Chọn lại tệp Đề gộp')) : null,
       left.length ? h('div', { class: 'warn' }, `Tệp đề không có mã ${left.join(', ')} nên ${nLeft} bài không tính ở đây.`) : null,
       twins.length ? h('div', { class: 'warn' }, `Trong tệp Word, ${twins.map((t) => qName(...t.split(':'))).join(' và ')} (mã ${E.map.ref}) in giống hệt nhau nên chưa ghép được. Thầy xem lại đề đã in.`) : null,
       shown.length ? h('div', { class: 'anlist' }, shown.map((r) => row(E, r, odd))) : null,
@@ -1202,7 +1205,7 @@ function questionBlock(e, list) {
       h('button', { class: 'anhead', 'aria-expanded': String(open.has(id)), onclick: () => { if (open.has(id)) open.delete(id); else open.add(id); paint(); } },
         h('span', { class: 'row' }, h('b', {}, qName(r.part, r.q)), h('b', { class: r.rate >= 50 ? 'bad' : '' }, `${pc(r.rate)} sai`)),
         meter(r.rate, r.rate >= 50 ? 'bad' : ''),
-        c && !open.has(id) ? h('span', { class: 'muted anstem' }, showText(c.stem, 110)) : null,
+        c && !open.has(id) ? h('span', { class: 'muted anstem' }, showNodes(c.stem, 110)) : null,
         r.part === 'p2' && !open.has(id) && r.items.some((x) => x.n) ? h('span', { class: 'muted' }, r.items.map((x, j) => `${'abcd'[j]} ${pc(x.n ? 100 * x.wrong / x.n : 0)}`).join(' · ')) : null),
       open.has(id) ? detail(r, c, odd.has(id)) : null].filter(Boolean));
     paint();
@@ -1210,15 +1213,15 @@ function questionBlock(e, list) {
   }
 
   function detail(r, c, isOdd) {
-    const line = (label, text, right, ok, v) => h('div', { class: 'anopt' + (ok ? ' ok' : '') }, h('b', {}, label), h('div', {}, text ? h('span', {}, text) : null, meter(v, ok ? 'ok' : '')), h('span', { class: 'num' }, right));
-    const out = [c ? h('div', {}, showText(c.stem)) : null,
+    const line = (label, text, right, ok, v) => h('div', { class: 'anopt' + (ok ? ' ok' : '') }, h('b', {}, label), h('div', {}, text && text.length ? h('span', {}, text) : null, meter(v, ok ? 'ok' : '')), h('span', { class: 'num' }, right));
+    const out = [c ? h('div', {}, showNodes(c.stem)) : null,
       isOdd ? h('div', { class: 'warnText' }, 'Đáp án của câu này không giống nhau giữa các mã đề, thầy xem lại ở thẻ Đáp án.') : null];
     const more = [r.blank ? `${r.blank} em bỏ trống` : '', r.multi ? `${r.multi} em tô nhiều ô` : ''].filter(Boolean).join(', ');
     if (r.part === 'p1') {
-      if (r.key !== null) ['A', 'B', 'C', 'D'].forEach((l, k) => out.push(line(l, c && c.opts ? showText(c.opts[k]) : '', `${r.opt[k]} em`, r.key.includes(l), 100 * r.opt[k] / r.n)));
+      if (r.key !== null) ['A', 'B', 'C', 'D'].forEach((l, k) => out.push(line(l, c && c.opts ? showNodes(c.opts[k]) : null, `${r.opt[k]} em`, r.key.includes(l), 100 * r.opt[k] / r.n)));
       if (more) out.push(h('div', { class: 'muted' }, more));
     } else if (r.part === 'p2') {
-      r.items.forEach((x, j) => { if (x.n) out.push(line('abcd'[j], [c && c.opts ? showText(c.opts[j]) : '', x.key === 'D' ? '(Đúng)' : x.key === 'S' ? '(Sai)' : ''].filter(Boolean).join(' '), `${x.wrong} em sai`, false, 100 * x.wrong / x.n)); });
+      r.items.forEach((x, j) => { if (x.n) out.push(line('abcd'[j], [...(c && c.opts ? showNodes(c.opts[j]) : []), x.key === 'D' ? ' (Đúng)' : x.key === 'S' ? ' (Sai)' : ''].filter(Boolean), `${x.wrong} em sai`, false, 100 * x.wrong / x.n)); });
     } else {
       out.push(h('div', {}, 'Đáp án: ', h('b', {}, r.key)));
       if (r.got.length) out.push(h('div', { class: 'muted' }, `Các em ghi sai: ${r.got.slice(0, 5).map(([v, k]) => `${v} (${k} em)`).join('; ')}`));

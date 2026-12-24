@@ -23,6 +23,7 @@ Mọi thứ chạy trên máy: ảnh phiếu, bài làm và điểm chỉ lưu t
 
 - **Phân tích:** điểm trung bình từng phần của cả lớp; các câu cả lớp sai nhiều (chạm vào câu để xem các em chọn phương án nào, sai ý nào, ghi đáp số nào); em nào yếu phần nào (dưới 50% điểm của phần đó), chạm vào em để mở phiếu.
   - Đề trộn nhiều mã thì tệp đáp án không ghi câu nào ứng với câu nào giữa các mã. Bấm **Chọn tệp Đề gộp** và chọn tệp Word "Đề gộp tất cả các mã đề" (hoặc cả gói zip) do DT Mix xuất: máy ghép câu và phương án theo nội dung (`js/dethi.js`), rồi đối chiếu với đáp án; tệp của lần trộn khác thì không nhận. Tệp chỉ đọc trên máy, không gửi đi.
+  - Công thức của Word (vectơ, chỉ số, số mũ, phân số, căn...) hiện như trong đề, vẽ bằng HTML/CSS trong `js/congthuc.js` nên không cần mạng hay thư viện ngoài. Hình, và công thức MathType (Word lưu dưới dạng hình), chỉ ghi là [hình]; bảng số liệu ghi thành một dòng chữ.
   - Chưa có tệp đó thì vẫn xem được từng phần, từng em, và Phần III theo câu khi mọi mã có cùng một bộ đáp số không trùng nhau.
   - Số liệu tính trong `js/phantich.js` từ điểm đã chấm, không đụng tới bộ đọc phiếu.
 

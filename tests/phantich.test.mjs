@@ -1,7 +1,7 @@
 // Ghép câu giữa các mã đề theo tệp Word và số liệu của thẻ Phân tích. Đề và học sinh ở đây đều là giả.
 import assert from 'node:assert/strict';
 import { zip } from '../js/xlsx.js';
-import { readExamFiles, checkMap, parseExam } from '../js/dethi.js';
+import { readExamFiles, checkMap, parseExam, showText } from '../js/dethi.js';
 import { defaultSettings, score } from '../js/scoring.js';
 import { byStudent, byQuestion, worstFirst, content } from '../js/phantich.js';
 
@@ -94,7 +94,24 @@ const O1 = [om(mr('F=-P')), om(vec('F'), mr('=-'), vec('P')), om(vec('F'), mr('=
 const vx = (code, k) => p(r(`Mã đề ${code}`)) + p(r('PHẦN I.')) + [O1, O2].map((O, i) => p(r(`Câu ${i + 1}. Chọn hệ thức ${i}`)) + k.map((o, j) => p(r(`${'ABCD'[j]}. `), O[o])).join('')).join('');
 const mv = await readExamFiles([{ name: 'gop.docx', buf: await docx(vx('1301', [0, 1, 2, 3]) + vx('1302', [3, 1, 0, 2])) }]);
 assert.deepEqual(mv.codes['1302'].p1, [{ q: 0, o: [3, 1, 0, 2] }, { q: 1, o: [3, 1, 0, 2] }]);
-assert.deepEqual([mv.qs.p1[0].opts[1], mv.qs.p1[1].opts[0]], ['F\u20d7=-P\u20d7', '5√3']);
+assert.deepEqual([mv.qs.p1[0].opts[1], mv.qs.p1[1].opts[0]].map((x) => showText(x)), ['F\u20d7 = −P\u20d7', '5√(3)']);
+
+// Tệp được phần mềm khác lưu lại viết thẻ kiểu khác (<w:tab />, <w:tab></w:tab>, nháy đơn): nội dung và cách ghép phải y như cũ.
+// Bốn phương án có công thức nằm trên một dòng, cách nhau bằng dấu tab; chữ dính sát công thức.
+const O3 = [om(vec('P')) + r('và ') + om(vec('N')) + r('.'), om(mr('3 m/s')) + sup('2') + r('.'), om(`<m:f><m:num>${mr('p')}</m:num><m:den>${mr('V')}</m:den></m:f>`) + r('.'), r('Không có.')];
+const vt = (code, k) => p(r(`Mã đề ${code}`)) + p(r('PHẦN I.')) + p(r('Câu 1. Lực '), om(vec('F')), r('nào đúng?')) + p(k.map((o, j) => r(`${'ABCD'[j]}. `) + O3[o]).join(TAB));
+const base = vt('1301', [0, 1, 2, 3]) + vt('1302', [3, 1, 0, 2]);
+const ways = [(x) => x, (x) => x.replace(/\/>/g, ' />'), (x) => x.replace(/<([\w:]+)((?:"[^"]*"|[^<>"])*?)\/>/g, '<$1$2></$1>'), (x) => x.replace(/m:val="([^"]*)"/g, "m:val = '$1'")];
+for (const f of ways) {
+  const m = await readExamFiles([{ name: 'gop.docx', buf: await docx(f(base)) }]);
+  assert.equal(showText(m.qs.p1[0].stem), 'Lực F\u20d7 nào đúng?');
+  assert.deepEqual(m.qs.p1[0].opts.map((x) => showText(x)), ['P\u20d7 và N\u20d7.', '3 m/s^2.', '(p)/(V).', 'Không có.']);
+  assert.deepEqual(m.codes['1302'].p1, [{ q: 0, o: [3, 1, 0, 2] }]);
+}
+// Phương án viết dính liền nhau vẫn tách được.
+assert.deepEqual(parseExam('Phần I\nCâu 1. Gia tốc là A. 4,5 m.B. 9 m.C. 2 m.D. 3 m.').p1[0].opts, ['4,5 m.', '9 m.', '2 m.', '3 m.']);
+// Rút gọn không cắt ngang công thức.
+assert.equal(showText('Tính ' + mv.qs.p1[1].opts[0] + ' rồi thêm chữ', 8), 'Tính 5…');
 
 // Số liệu: 8 em, mỗi mã 2 em. Câu gốc 0 Phần I: em nào cũng chọn phương án gốc 2 (sai).
 const s = defaultSettings(); s.p1.n = 5; s.p2.n = 2; s.p3.n = 2;
