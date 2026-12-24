@@ -9,6 +9,8 @@ import { SheetCamera, dropKept, hasKept } from './camera.js';
 import { FORMS, formOf, DEFAULT_FORM } from './phieu/index.js';
 import { exportTestSet, exportMarked } from './bokiemtra.js';
 import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
+import { readExamFiles, checkMap, showText } from './dethi.js';
+import { byStudent, byQuestion, usedCodes, content, worstFirst, WEAK } from './phantich.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const root = $('#app');
@@ -234,7 +236,7 @@ async function examPage(id, tab, app) {
   if (!e) { location.hash = '#/'; return; }
   // Cách tính điểm đổi (bản 2026-12-14-24: câu Phần I "Tất cả" ai cũng có điểm): chấm lại một lần các bài đã chấm.
   if ((e.rule || 0) < 2) { e.rule = 2; await rescoreAll(e); await exams.put(e); }
-  const tabs = [['caidat', 'Cấu hình'], ['dapan', 'Đáp án'], ['cham', 'Chấm'], ['ketqua', 'Kết quả']];
+  const tabs = [['caidat', 'Cấu hình'], ['dapan', 'Đáp án'], ['cham', 'Chấm'], ['ketqua', 'Kết quả'], ['phantich', 'Phân tích']];
   put(app, 
     h('header', { class: 'bar' }, h('a', { href: '#/', class: 'back' }, '‹'), h('h2', {}, e.name)),
     h('nav', { class: 'tabs' }, tabs.map(([k, t]) => h('a', { href: `#/exam/${id}/${k}`, class: k === tab ? 'on' : '' }, t))),
@@ -243,7 +245,8 @@ async function examPage(id, tab, app) {
   put(app, body);
   if (tab === 'caidat') return settingsTab(e, body);
   if (tab === 'dapan') return keysTab(e, body);
-  if (tab === 'ketqua') return resultsTab(e, body);
+  if (tab === 'ketqua') { sess.set('dtm-list-tab', 'ketqua'); return resultsTab(e, body); }
+  if (tab === 'phantich') { sess.set('dtm-list-tab', 'phantich'); return analysisTab(e, body); }
   return gradeTab(e, body);
 }
 
@@ -1111,6 +1114,152 @@ function exportXlsx(e, list) {
   document.body.append(a); a.click(); a.remove();
 }
 
+// ---------- Phân tích
+
+const PNAME = { p1: 'Phần I', p2: 'Phần II', p3: 'Phần III' };
+const pc = (x) => `${Math.round(x)}%`;
+const meter = (v, cls = '') => h('div', { class: `meter ${cls}` }, h('i', { style: `width:${Math.max(0, Math.min(100, v)).toFixed(1)}%` }));
+
+async function analysisTab(e, body) {
+  const list = await sheets.byExam(e.id);
+  const S = byStudent(e, list);
+  if (!S.students.length) {
+    put(body, h('p', { class: 'muted' }, list.length ? 'Chưa bài nào có điểm. Thầy xem lại mã đề ở thẻ Kết quả và đáp án ở thẻ Đáp án.' : 'Chưa chấm bài nào.'));
+    return;
+  }
+  const n = S.students.length;
+  put(body,
+    h('div', {}, `${n} bài · trung bình `, h('b', {}, fmt(S.mean)), ' điểm',
+      S.skipped ? h('span', { class: 'warnText' }, ` · ${S.skipped} bài chưa có điểm, không tính`) : null),
+    h('div', { class: 'part anparts' }, S.parts.map((p) => h('div', { class: 'anpart' },
+      h('div', { class: 'row' }, h('b', {}, PNAME[p]), h('span', {}, `${fmt(S.part[p].mean)}/${fmt(S.max[p])} điểm · `, h('b', {}, pc(S.part[p].pct)))),
+      meter(S.part[p].pct)))),
+    questionBlock(e, list),
+    studentBlock(e, S));
+}
+
+// Câu nào cả lớp sai nhiều.
+function questionBlock(e, list) {
+  const wrap = h('div');
+  const codes = usedCodes(list);
+  const sk = `dtm-an-code-${e.id}`;
+  // Mỗi mã chỉ một, hai em làm thì xem riêng từng mã không nói lên điều gì nên không hiện ô chọn mã.
+  const pick = codes.length > 1 && codes.some(([, k]) => k >= 3);
+  let code = pick && codes.some(([c]) => c === sess.get(sk)) ? sess.get(sk) : '';
+  let all = false;
+  const open = new Set();
+  const fileIn = h('input', { type: 'file', accept: '.docx,.zip', multiple: true, hidden: true, onchange: async (ev) => {
+    const fs = [...ev.target.files]; ev.target.value = '';
+    if (!fs.length) return;
+    toast('Đang đọc tệp đề…', 1500);
+    try {
+      const map = await readExamFiles(await Promise.all(fs.map(async (f) => ({ name: f.name, buf: await f.arrayBuffer() }))));
+      const c = checkMap(map, e.keys);
+      const miss = codes.filter(([k]) => !map.codes[k]).map(([k]) => k);
+      if (miss.length === codes.length) throw new Error(`Tệp này có mã đề ${Object.keys(map.codes).slice(0, 4).join(', ')}…, không có mã nào của các bài đã chấm.`);
+      if (!goodMap(c)) throw new Error('Câu hỏi trong tệp Word không khớp đáp án của bài này. Có thể đây là đề của lần trộn khác.');
+      e.map = map;
+      await exams.put(e);
+      open.clear();
+      toast(`Đã ghép câu của ${Object.keys(map.codes).length} mã đề`, 3500);
+      render();
+    } catch (err) { toast(err.message || String(err), 6000); }
+  } });
+
+  function render() {
+    const chk = e.map ? checkMap(e.map, e.keys) : null;
+    const E = { ...e, map: goodMap(chk) ? e.map : null };
+    const A = byQuestion(E, list, code || null);
+    const none = Object.keys(A.how).filter((p) => A.how[p] === 'none');
+    const byFile = Object.values(A.how).includes('file');
+    const odd = new Set(E.map && !code ? chk.badQs : []);
+    const rows = worstFirst(A.qs);
+    const shown = all ? A.qs : rows.slice(0, 10);
+    const left = [...new Set(Object.values(A.left).flat())];
+    const nLeft = list.filter((x) => x.score && left.includes(x.made)).length;
+    const twins = byFile ? E.map.twins || [] : [];
+    wrap.replaceChildren(...[
+      h('h3', {}, all ? 'Tất cả các câu' : 'Câu cả lớp sai nhiều'),
+      pick ? h('label', { class: 'row left' }, 'Mã đề', h('select', { class: 'short', onchange: (ev) => { code = ev.target.value; sess.set(sk, code); open.clear(); render(); } },
+        h('option', { value: '' }, `Tất cả (${codes.length} mã)`), codes.map(([c, k]) => h('option', { value: c, selected: c === code }, `${c} (${k} bài)`)))) : null,
+      none.length ? h('div', { class: 'part anfile' },
+        h('div', {}, `Mỗi mã đề đã xáo câu. Thầy chọn tệp Word "Đề gộp tất cả các mã đề" (hoặc cả gói zip) do DT Mix xuất, máy sẽ ghép câu của các mã với nhau để tính ${none.map((p) => PNAME[p]).join(', ')}.`),
+        h('button', { class: 'primary', onclick: () => fileIn.click() }, 'Chọn tệp Đề gộp')) : null,
+      A.refs.length && !code && codes.length > 1 ? h('div', { class: 'muted' }, `Số câu ghi theo mã đề ${[...new Set(A.refs)].join(', ')}.`,
+        byFile ? h('button', { class: 'link', onclick: () => fileIn.click() }, 'Đổi tệp đề') : null) : null,
+      left.length ? h('div', { class: 'warn' }, `Tệp đề không có mã ${left.join(', ')} nên ${nLeft} bài không tính ở đây.`) : null,
+      twins.length ? h('div', { class: 'warn' }, `Trong tệp Word, ${twins.map((t) => qName(...t.split(':'))).join(' và ')} (mã ${E.map.ref}) in giống hệt nhau nên chưa ghép được. Thầy xem lại đề đã in.`) : null,
+      shown.length ? h('div', { class: 'anlist' }, shown.map((r) => row(E, r, odd))) : null,
+      A.qs.length > 10 ? h('button', { class: 'wide', onclick: () => { all = !all; render(); if (!all) wrap.scrollIntoView({ block: 'start' }); } }, all ? 'Chỉ xem 10 câu sai nhiều nhất' : `Xem cả ${A.qs.length} câu`) : null,
+      fileIn].filter(Boolean));
+  }
+
+  function row(E, r, odd) {
+    const id = `${r.part}:${r.q}`;
+    const c = content(E, r);
+    const box = h('div', { class: 'item q an' });
+    const paint = () => box.replaceChildren(...[
+      h('button', { class: 'anhead', 'aria-expanded': String(open.has(id)), onclick: () => { if (open.has(id)) open.delete(id); else open.add(id); paint(); } },
+        h('span', { class: 'row' }, h('b', {}, qName(r.part, r.q)), h('b', { class: r.rate >= 50 ? 'bad' : '' }, `${pc(r.rate)} sai`)),
+        meter(r.rate, r.rate >= 50 ? 'bad' : ''),
+        c && !open.has(id) ? h('span', { class: 'muted anstem' }, showText(c.stem, 110)) : null,
+        r.part === 'p2' && !open.has(id) && r.items.some((x) => x.n) ? h('span', { class: 'muted' }, r.items.map((x, j) => `${'abcd'[j]} ${pc(x.n ? 100 * x.wrong / x.n : 0)}`).join(' · ')) : null),
+      open.has(id) ? detail(r, c, odd.has(id)) : null].filter(Boolean));
+    paint();
+    return box;
+  }
+
+  function detail(r, c, isOdd) {
+    const line = (label, text, right, ok, v) => h('div', { class: 'anopt' + (ok ? ' ok' : '') }, h('b', {}, label), h('div', {}, text ? h('span', {}, text) : null, meter(v, ok ? 'ok' : '')), h('span', { class: 'num' }, right));
+    const out = [c ? h('div', {}, showText(c.stem)) : null,
+      isOdd ? h('div', { class: 'warnText' }, 'Đáp án của câu này không giống nhau giữa các mã đề, thầy xem lại ở thẻ Đáp án.') : null];
+    const more = [r.blank ? `${r.blank} em bỏ trống` : '', r.multi ? `${r.multi} em tô nhiều ô` : ''].filter(Boolean).join(', ');
+    if (r.part === 'p1') {
+      if (r.key !== null) ['A', 'B', 'C', 'D'].forEach((l, k) => out.push(line(l, c && c.opts ? showText(c.opts[k]) : '', `${r.opt[k]} em`, r.key.includes(l), 100 * r.opt[k] / r.n)));
+      if (more) out.push(h('div', { class: 'muted' }, more));
+    } else if (r.part === 'p2') {
+      r.items.forEach((x, j) => { if (x.n) out.push(line('abcd'[j], [c && c.opts ? showText(c.opts[j]) : '', x.key === 'D' ? '(Đúng)' : x.key === 'S' ? '(Sai)' : ''].filter(Boolean).join(' '), `${x.wrong} em sai`, false, 100 * x.wrong / x.n)); });
+    } else {
+      out.push(h('div', {}, 'Đáp án: ', h('b', {}, r.key)));
+      if (r.got.length) out.push(h('div', { class: 'muted' }, `Các em ghi sai: ${r.got.slice(0, 5).map(([v, k]) => `${v} (${k} em)`).join('; ')}`));
+      if (more) out.push(h('div', { class: 'muted' }, more));
+    }
+    return h('div', { class: 'andetail' }, out.filter(Boolean));
+  }
+
+  render();
+  return wrap;
+}
+const goodMap = (c) => !!c && c.total > 0 && c.bad / c.total <= 0.1;
+const qName = (p, q) => `${PNAME[p]} câu ${+q + 1}`;
+
+// Em nào yếu phần nào: dưới 50% điểm của phần đó.
+function studentBlock(e, S) {
+  const wrap = h('div');
+  const rowOf = new Map(); // giữ lại từng dòng để không phải vẽ lại ảnh tên mỗi lần lọc
+  const row = (s) => {
+    if (!rowOf.has(s)) rowOf.set(s, h('tr', { onclick: () => { location.hash = `#/sheet/${s.x.id}`; } },
+      h('td', { class: 'name' }, nameCanvas(s.x, false, formOf(e))),
+      h('td', { class: 'num' }, h('b', {}, fmt(s.total))),
+      S.parts.map((p) => h('td', { class: 'num' + (s.weak.includes(p) ? ' bad' : '') }, pc(s.pct[p])))));
+    return rowOf.get(s);
+  };
+  let sel = '';
+  const render = () => {
+    const rows = S.students.filter((s) => !sel || s.weak.includes(sel)).sort((a, b) => (sel ? a.pct[sel] - b.pct[sel] : 0) || a.total - b.total || a.stt - b.stt);
+    const chip = (p, t) => h('button', { class: sel === p ? 'on' : '', onclick: () => { sel = p; render(); } }, t);
+    wrap.replaceChildren(
+      h('h3', {}, 'Em yếu phần nào'),
+      h('div', { class: 'chips' }, chip('', `Cả lớp · ${S.students.length}`), S.parts.map((p) => chip(p, `Yếu ${PNAME[p]} · ${S.part[p].weak}`))),
+      h('p', { class: 'muted small' }, `Yếu là được dưới ${WEAK}% điểm của phần đó.`),
+      rows.length ? h('table', { class: 'results anst' },
+        h('thead', {}, h('tr', {}, ['Họ tên (ảnh)', 'Điểm', ...S.parts.map((p) => PNAME[p].replace('Phần ', 'P.'))].map((t, i) => h('th', { class: i ? 'num' : '' }, t)))),
+        h('tbody', {}, rows.map(row))) : h('p', { class: 'muted' }, 'Không có em nào.'));
+  };
+  render();
+  return wrap;
+}
+
 // ------------------------------------------------------------------ một phiếu: xem lại và sửa
 
 async function sheetPage(id, app, mount = () => true) {
@@ -1178,7 +1327,7 @@ async function sheetPage(id, app, mount = () => true) {
 
   const head = h('div');
   const main = h('div');
-  put(app, h('header', { class: 'bar' }, h('a', { href: `#/exam/${e.id}/ketqua`, class: 'back' }, '‹'), h('h2', {}, 'Phiếu chấm')), navRow(), head, main);
+  put(app, h('header', { class: 'bar' }, h('a', { href: `#/exam/${e.id}/${sess.get('dtm-list-tab') === 'phantich' ? 'phantich' : 'ketqua'}`, class: 'back' }, '‹'), h('h2', {}, 'Phiếu chấm')), navRow(), head, main);
   if (slide) app.classList.add(slide === 'next' ? 'slide-next' : 'slide-prev');
 
   // Vuốt ngang để sang em trước, em sau. Khi ảnh cả phiếu đang phóng to thì vuốt trên ảnh là kéo ảnh.

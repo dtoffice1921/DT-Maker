@@ -31,7 +31,7 @@ export async function unzip(buf) {
     const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
     const lnl = dv.getUint16(off + 26, true), lel = dv.getUint16(off + 28, true);
     const data = u8.subarray(off + 30 + lnl + lel, off + 30 + lnl + lel + csize);
-    files.set(name, { method, data });
+    files.set(name, { method, data, crc: dv.getUint32(p + 16, true) });
     p += 46 + nlen + elen + clen;
   }
   return {
@@ -41,6 +41,12 @@ export async function unzip(buf) {
       const raw = f.method === 0 ? f.data : await inflateRaw(f.data);
       return dec.decode(raw);
     },
+    // Nội dung thô của một tệp trong gói, và mã CRC (hai tệp cùng nội dung có cùng mã).
+    async bytes(name) {
+      const f = files.get(name);
+      return f ? (f.method === 0 ? f.data : inflateRaw(f.data)) : null;
+    },
+    crc: (name) => (files.has(name) ? files.get(name).crc.toString(36) : ''),
     names: [...files.keys()],
   };
 }

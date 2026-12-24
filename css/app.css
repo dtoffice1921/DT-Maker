@@ -176,3 +176,23 @@ td.chg button.tfcell { border-color:var(--warn); background:rgba(245,158,11,.12)
 textarea.quick { width:100%; box-sizing:border-box; font:inherit; font-size:18px; font-weight:700; letter-spacing:.06em; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--soft); color:var(--fg); resize:vertical; }
 input.big-code { font-size:24px; font-weight:800; letter-spacing:.2em; text-align:center; padding:10px; }
 .actions.two button.danger { margin-top:0; }
+
+/* Thẻ Phân tích */
+.tabs a { white-space:nowrap; }
+@media (max-width:520px) { .tabs { gap:3px; padding:4px; } .tabs a { flex:1 1 auto; font-size:14px; padding:9px 3px; } }
+.meter { height:8px; border-radius:4px; background:var(--tabbg); overflow:hidden; width:100%; }
+.meter i { display:block; height:100%; border-radius:4px; background:var(--pri2); }
+.meter.bad i { background:var(--bad); } .meter.ok i { background:var(--ok); }
+.bad { color:var(--bad); }
+.anpart { margin:4px 0 12px; } .anpart:last-child { margin-bottom:2px; } .anpart .row { margin-bottom:5px; font-size:15px; }
+.anfile { display:flex; flex-direction:column; gap:10px; font-size:14px; }
+button.anhead { display:block; white-space:normal; width:100%; padding:2px 0; border:0; background:none; color:var(--fg); text-align:left; font-weight:400; }
+.anhead > * { display:block; margin-top:6px; } .anhead > .row { display:flex; flex-wrap:nowrap; margin-top:0; }
+.anhead b { color:var(--fg); } .anhead b.bad { color:var(--bad); }
+.anstem { overflow-wrap:anywhere; }
+.andetail { font-size:15px; overflow-wrap:anywhere; border-top:1px solid var(--line); padding-top:8px; } .andetail > * { margin-bottom:10px; } .andetail > :last-child { margin-bottom:2px; }
+.anopt { display:flex; gap:10px; align-items:center; }
+.anopt > b { flex:0 0 14px; } .anopt > div { flex:1 1 0; min-width:0; } .anopt > div span { display:block; margin-bottom:4px; } .anopt.ok > b,.anopt.ok .num { color:var(--ok); }
+.num { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.anst td.num,.anst th.num { text-align:right; } .anst td.bad { font-weight:800; } .anst td.name { width:50%; } .anst .nameimg { min-width:120px; }
+button.wide { width:100%; }

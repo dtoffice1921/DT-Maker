@@ -21,6 +21,11 @@ Mọi thứ chạy trên máy: ảnh phiếu, bài làm và điểm chỉ lưu t
   Mỗi chỗ hiện kèm ảnh cắt từ phiếu để thầy cô bấm sửa.
 - **Kết quả:** bảng điểm từng phần, báo số báo danh trùng, xuất Excel kèm đáp án từng câu học sinh tô.
 
+- **Phân tích:** điểm trung bình từng phần của cả lớp; các câu cả lớp sai nhiều (chạm vào câu để xem các em chọn phương án nào, sai ý nào, ghi đáp số nào); em nào yếu phần nào (dưới 50% điểm của phần đó), chạm vào em để mở phiếu.
+  - Đề trộn nhiều mã thì tệp đáp án không ghi câu nào ứng với câu nào giữa các mã. Bấm **Chọn tệp Đề gộp** và chọn tệp Word "Đề gộp tất cả các mã đề" (hoặc cả gói zip) do DT Mix xuất: máy ghép câu và phương án theo nội dung (`js/dethi.js`), rồi đối chiếu với đáp án; tệp của lần trộn khác thì không nhận. Tệp chỉ đọc trên máy, không gửi đi.
+  - Chưa có tệp đó thì vẫn xem được từng phần, từng em, và Phần III theo câu khi mọi mã có cùng một bộ đáp số không trùng nhau.
+  - Số liệu tính trong `js/phantich.js` từ điểm đã chấm, không đụng tới bộ đọc phiếu.
+
 ## Cách nhận diện
 
 Lõi nhận diện phiếu TNMaker viết bằng JavaScript thuần, nằm trong `js/phieu/tnmaker2025/omr.js`:
