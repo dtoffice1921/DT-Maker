@@ -29,10 +29,11 @@ const TOKEN = new RegExp([
   '<w:sym\\b[^>]*?w:char="([0-9A-Fa-f]+)"', // 5: kí hiệu
   '<w:(?:footer|header)Reference\\b[^>]*?r:id="([^"]+)"', // 6
   '(<w:r(?=[ >]))', // 7: mở một đoạn chữ mới
-  '(<m:den>)', '(<m:sup>)', '(<m:sub>)', '(<m:deg>)', // 8 9 10 11
+  '(<m:den>)', '(<m:sup>)', '(<m:sub>)', '(<m:rad>)', // 8 9 10 11
   '(<w:tab/>)', // 12
   '(<w:br/>|<w:br\\s[^>]*>|<w:cr/>|</w:p>)', // 13
   '(</w:sectPr>)', // 14
+  '<m:acc>(?:<m:accPr>(?:<m:chr m:val="([^"]*)"/>)?)?', '(</m:acc>)', // 15 16: dấu trên đầu chữ (mũi tên vectơ, gạch ngang...)
 ].join('|'), 'g');
 
 function xmlToText(xml, relKey, relCodes) {
@@ -40,6 +41,7 @@ function xmlToText(xml, relKey, relCodes) {
   const src = xml.includes('<mc:Fallback') ? xml.replace(/<mc:Fallback\b[^>]*>[\s\S]*?<\/mc:Fallback>/g, '') : xml;
   const out = [];
   let va = '', refs = [];
+  const marks = []; // dấu trên đầu của các công thức đang mở, ghi ra sau chữ: F⃗
   for (const m of src.matchAll(TOKEN)) {
     if (m[1] !== undefined) { if (m[1]) { out.push(va, unesc(m[1])); va = ''; } }
     else if (m[2] !== undefined) out.push(unesc(m[2]));
@@ -54,7 +56,9 @@ function xmlToText(xml, relKey, relCodes) {
     else if (m[11]) out.push('√');
     else if (m[12]) out.push('\t');
     else if (m[13]) out.push('\n');
+    else if (m[16]) out.push(marks.pop() || '');
     else if (m[14]) { out.push(END + (refs.map(relCodes).find(Boolean) || '') + END); refs = []; }
+    else marks.push(unesc(m[15] ?? '\u0302'));
   }
   return out.join('').normalize('NFC').replace(/\u00a0/g, ' ');
 }

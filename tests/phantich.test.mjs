@@ -85,6 +85,17 @@ assert.deepEqual(checkMap(map, k2).badQs, [`p3:${map.codes['1202'].p3[0].q}`]);
 const one = parseExam('Phần I\nCâu 1. Khí đi từ A. Hỏi đâu đúng? A. một B. hai C. ba D. bốn\nCâu 2: x\na) m\nb) n\nc) p\nd) q');
 assert.deepEqual(one.p1[0].opts, ['một', 'hai', 'ba', 'bốn']);
 
+// Phương án chỉ khác nhau dấu vectơ hay dấu căn vẫn phân biệt được.
+const mr = (t) => `<m:r><m:t>${t}</m:t></m:r>`;
+const vec = (t) => `<m:acc><m:accPr><m:chr m:val="\u20d7"/></m:accPr><m:e>${mr(t)}</m:e></m:acc>`;
+const root = (t) => `<m:rad><m:radPr><m:degHide m:val="1"/></m:radPr><m:deg/><m:e>${mr(t)}</m:e></m:rad>`;
+const om = (...x) => `<m:oMath>${x.join('')}</m:oMath>`;
+const O1 = [om(mr('F=-P')), om(vec('F'), mr('=-'), vec('P')), om(vec('F'), mr('='), vec('P')), om(mr('F=P'))], O2 = [om(mr('5'), root('3')), om(mr('53')), om(root('53')), om(mr('35'))];
+const vx = (code, k) => p(r(`Mã đề ${code}`)) + p(r('PHẦN I.')) + [O1, O2].map((O, i) => p(r(`Câu ${i + 1}. Chọn hệ thức ${i}`)) + k.map((o, j) => p(r(`${'ABCD'[j]}. `), O[o])).join('')).join('');
+const mv = await readExamFiles([{ name: 'gop.docx', buf: await docx(vx('1301', [0, 1, 2, 3]) + vx('1302', [3, 1, 0, 2])) }]);
+assert.deepEqual(mv.codes['1302'].p1, [{ q: 0, o: [3, 1, 0, 2] }, { q: 1, o: [3, 1, 0, 2] }]);
+assert.deepEqual([mv.qs.p1[0].opts[1], mv.qs.p1[1].opts[0]], ['F\u20d7=-P\u20d7', '5√3']);
+
 // Số liệu: 8 em, mỗi mã 2 em. Câu gốc 0 Phần I: em nào cũng chọn phương án gốc 2 (sai).
 const s = defaultSettings(); s.p1.n = 5; s.p2.n = 2; s.p3.n = 2;
 const e = { settings: s, keys, map };
