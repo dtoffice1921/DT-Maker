@@ -1,0 +1,72 @@
+plugins { id 'com.android.application' }
+
+def goc = rootProject.projectDir.parentFile
+
+// Số phiên bản lấy theo trang: 2026-12-24-37 -> versionCode 2026122437
+def phienBan = (new File(goc, 'js/version.js').getText('UTF-8') =~ /VERSION = '([^']+)'/)[0][1]
+def (nam, thang, ngay, so) = phienBan.tokenize('-')*.toInteger()
+
+// Khoá ký để ngoài kho mã, xem README mục "Ứng dụng Android".
+def khoa = new Properties()
+def tepKhoa = rootProject.file('khoa-ky.properties')
+if (tepKhoa.exists()) tepKhoa.withInputStream { khoa.load(it) }
+
+// Chép nguyên trang vào ứng dụng để mở được cả khi chưa có mạng.
+// Danh sách tệp lấy từ sw.js nên thêm tệp cho trang thì không phải sửa ở đây.
+def tepTrang = (new File(goc, 'sw.js').getText('UTF-8') =~ /(?s)const FILES = \[(.*?)\];/)[0][1]
+        .findAll(/'([^']+)'/) { it[1] }.findAll { it != './' }
+
+abstract class ChepTrang extends DefaultTask {
+    @Internal abstract DirectoryProperty getGoc()
+    @Input abstract ListProperty<String> getTep()
+    @InputFiles abstract ConfigurableFileCollection getNguon()
+    @OutputDirectory abstract DirectoryProperty getDich()
+    @javax.inject.Inject abstract FileSystemOperations getFs()
+    @TaskAction void chep() {
+        tep.get().each { if (!goc.file(it).get().asFile.exists()) throw new GradleException("Thiếu tệp của trang: $it") }
+        fs.sync { s ->
+            s.from(goc) { c -> tep.get().each { c.include(it) } }
+            s.into(dich.dir('trang'))
+        }
+    }
+}
+def chepTrang = tasks.register('chepTrang', ChepTrang) {
+    it.goc = goc
+    it.tep = tepTrang
+    it.nguon.from(tepTrang.collect { new File(goc, it) })
+}
+
+android {
+    namespace 'vn.dtoffice.dtmaker'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'vn.dtoffice.dtmaker'
+        minSdk 24
+        targetSdk 34
+        versionCode nam * 1000000 + thang * 10000 + ngay * 100 + so
+        versionName phienBan
+        buildConfigField 'String', 'TRANG', '"https://dtoffice1921.github.io/DT-Maker/"'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_11; targetCompatibility JavaVersion.VERSION_11 }
+    signingConfigs {
+        if (tepKhoa.exists()) phatHanh {
+            storeFile rootProject.file(khoa.storeFile)
+            storePassword khoa.storePassword
+            keyAlias khoa.keyAlias
+            keyPassword khoa.keyPassword
+        }
+    }
+    buildTypes {
+        release { if (tepKhoa.exists()) signingConfig signingConfigs.phatHanh }
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { v ->
+    v.sources.assets.addGeneratedSourceDirectory(chepTrang) { it.dich }
+}
+
+dependencies {
+    // Chạy được mã trước khi trang chạy (addDocumentStartJavaScript), WebView của Android không có sẵn.
+    implementation 'androidx.webkit:webkit:1.12.1'
+}

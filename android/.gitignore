@@ -1,0 +1,8 @@
+.gradle/
+build/
+local.properties
+# Khoá ký ứng dụng: không bao giờ đưa vào kho mã (kho công khai)
+khoa-ky.properties
+*.jks
+*.keystore
+*.apk

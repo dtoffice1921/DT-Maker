@@ -63,6 +63,24 @@ npx serve .
 
 Mở địa chỉ mà lệnh in ra. Camera chỉ chạy trên `https` hoặc `localhost`.
 
+## Ứng dụng Android (DTMaker.apk)
+
+Thư mục `android/` là vỏ Android mở trang DT Maker trong WebView, không có mã chấm riêng.
+
+- **Tệp của trang** (theo danh sách trong `sw.js`) được gói sẵn vào APK lúc dựng, nên lần mở đầu tiên không cần mạng. Ứng dụng chạy ở đúng địa chỉ `https://dtoffice1921.github.io/DT-Maker/`, nên khi có mạng trang tự lên bản mới như khi mở bằng trình duyệt. Sửa trang thì **không phải dựng lại APK**; chỉ dựng lại khi sửa thư mục `android/`.
+- **Dữ liệu** nằm trong bộ nhớ riêng của ứng dụng, tách với dữ liệu của trang mở bằng Chrome. Gỡ ứng dụng là mất dữ liệu.
+- **Tệp xuất ra** (Excel, PDF) lưu vào `Tải xuống/DT Maker`, lưu xong có nút Mở và Chia sẻ.
+- Cần Android 7 trở lên và Android System WebView bản 103 trở lên.
+
+Dựng (cần JDK 17 trở lên, Android SDK, Gradle 8.13 trở lên trong dòng 8.x):
+
+```
+cd android
+gradle assembleRelease      # ra app/build/outputs/apk/release/app-release.apk
+```
+
+**Khoá ký:** APK chỉ cài đè lên bản cũ được khi ký bằng cùng một khoá. Chép tệp khoá `dtmaker.jks` và `khoa-ky.properties` (storeFile, storePassword, keyAlias, keyPassword) vào `android/` trước khi dựng; thiếu hai tệp này thì APK dựng ra chưa ký, không cài được. Hai tệp đó giữ riêng, không đưa vào kho mã này. Mất khoá thì phải gỡ ứng dụng cũ (mất dữ liệu) mới cài được bản mới.
+
 ## Kiểm thử
 
 ```

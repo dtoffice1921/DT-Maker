@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cùng hình với icons/icon.svg, chừa lề để máy cắt tròn -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="768" android:viewportHeight="768">
+    <group android:translateX="128" android:translateY="128">
+        <path android:fillColor="#fff" android:pathData="M140,96h232a20,20 0 0,1 20,20v280a20,20 0 0,1 -20,20h-232a20,20 0 0,1 -20,-20v-280a20,20 0 0,1 20,-20z" />
+        <path android:fillColor="#6d28d9" android:pathData="M164,176a22,22 0 1,0 44,0a22,22 0 1,0 -44,0zM234,256a22,22 0 1,0 44,0a22,22 0 1,0 -44,0z" />
+        <path android:strokeColor="#6d28d9" android:strokeWidth="8" android:pathData="M234,176a22,22 0 1,0 44,0a22,22 0 1,0 -44,0zM304,176a22,22 0 1,0 44,0a22,22 0 1,0 -44,0zM164,256a22,22 0 1,0 44,0a22,22 0 1,0 -44,0zM304,256a22,22 0 1,0 44,0a22,22 0 1,0 -44,0z" />
+        <path android:strokeColor="#059669" android:strokeWidth="28" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M178,340l44,40l112,-96" />
+    </group>
+</vector>
