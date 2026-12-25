@@ -126,6 +126,15 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ tải trang
 
     private class Trang extends WebViewClient {
+        // WebView cũ (chừng dưới 96) không chạy được mã trước khi trang chạy: nạp đoạn lưu tệp khi trang tải xong
+        // (nạp hai lần không sao). BarcodeDetector thì js/tuong-thich.js của trang tự bỏ.
+        @Override
+        public void onPageFinished(WebView v, String url) {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT) && cungTrang(Uri.parse(url))) {
+                v.evaluateJavascript(LuuTep.MA_TRANG, null);
+            }
+        }
+
         // Service worker đưa được tệp rồi thì trang không hỏi tới đây nữa, trừ version.json.
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {

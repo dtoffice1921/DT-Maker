@@ -1,6 +1,9 @@
 // Cho trang chạy được trên điện thoại Android cũ, nơi WebView/Chrome chưa có vài lệnh mới.
 // Tệp này nạp trước mọi tệp khác, viết bằng cú pháp cũ. Máy mới đã có sẵn các lệnh này thì không đổi gì.
 (function () {
+  // Trong ứng dụng DTMaker.apk: BarcodeDetector của WebView gọi Google Play Services và làm cả ứng dụng tự thoát.
+  // Bỏ đi để js/qr.js dùng jsQR.
+  if (window.DTMakerAndroid) delete window.BarcodeDetector;
   // Dưới Chrome 85 không đọc nổi cú pháp của trang: báo rõ thay vì để màn hình trắng.
   try { new Function('var a = null; a ||= 1; return a?.b;'); } catch (e) {
     document.addEventListener('DOMContentLoaded', function () {
