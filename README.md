@@ -87,6 +87,14 @@ gradle assembleRelease      # ra app/build/outputs/apk/release/app-release.apk
 
 **Khoá ký:** APK chỉ cài đè lên bản cũ được khi ký bằng cùng một khoá. Chép tệp khoá `dtmaker.jks` và `khoa-ky.properties` (storeFile, storePassword, keyAlias, keyPassword) vào `android/` trước khi dựng; thiếu hai tệp này thì APK dựng ra chưa ký, không cài được. Hai tệp đó giữ riêng, không đưa vào kho mã này. Mất khoá thì phải gỡ ứng dụng cũ (mất dữ liệu) mới cài được bản mới.
 
+## Trang cài đặt (cai-dat.html)
+
+Địa chỉ `https://dtoffice1921.github.io/DT-Maker/cai-dat.html`, gửi cho người dùng hay in mã QR. Trang tự nhận loại máy: Android thì có nút tải `tai/DTMaker.apk`, iPhone thì hướng dẫn Thêm vào MH chính, máy tính thì hiện mã QR.
+
+- Trang đứng riêng, không dùng css và js của trang chấm, và `sw.js` không lưu trang này cùng tệp APK.
+- Dựng lại APK thì chép `app-release.apk` (đã ký) đè lên `tai/DTMaker.apk`.
+- Đổi địa chỉ trang thì phải làm lại mã QR trong `cai-dat.html`.
+
 ## Kiểm thử
 
 ```

@@ -1,7 +1,7 @@
 // Lưu sẵn mọi tệp của trang để chấm được khi không có mạng.
 // Có mạng: lấy bản mới nhất từ máy chủ (chờ tối đa 4 giây), rồi cất lại vào bộ nhớ.
 // Mất mạng hoặc mạng quá chậm: dùng bản đã cất.
-const VERSION = '2026-12-25-1';
+const VERSION = '2026-12-25-2';
 const CACHE = 'dt-maker-' + VERSION;
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'vendor/jsQR.js',
   'js/tuong-thich.js', 'js/app.js', 'js/version.js', 'js/chupthem.js', 'js/camera.js', 'js/keys.js', 'js/qr.js', 'js/scoring.js', 'js/store.js', 'js/worker.js', 'js/xlsx.js', 'js/marks.js', 'js/bokiemtra.js', 'js/congthuc.js', 'js/dethi.js', 'js/phantich.js',
@@ -27,6 +27,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   // Số phiên bản luôn hỏi thẳng máy chủ, không lưu, để trang biết có bản mới.
   if (url.pathname.endsWith('/version.json')) return;
+  // Trang cài đặt và tệp APK luôn lấy thẳng từ mạng, không thay bằng trang chính.
+  if (/\/(cai-dat\.html|tai\/[^/]*)$/.test(url.pathname)) return;
   const nav = req.mode === 'navigate';
   // Trang chính luôn tra theo './' để mở được dù đường dẫn có thêm ?... hay #...
   const key = nav ? new URL('./', self.registration.scope).href : url.origin + url.pathname;
