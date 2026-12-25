@@ -146,7 +146,15 @@ export class SheetCamera {
       const data = this.grayOf(this.full, w, h);
       this.onHint('Đang đọc phiếu…');
       const corners = hint ? hint.map(([x, y]) => [x * w, y * h]) : null;
-      return await this.onCapture({ w, h, data, corners, final: manual || !hint || (this.fails || 0) >= 2 });
+      return await this.onCapture({
+        w, h, data, corners, final: manual || !hint || (this.fails || 0) >= 2,
+        cam: `${vw}x${vh}`,
+        // Chụp thêm một khung của cùng phiếu, khi khung đầu còn chỗ nghi ngờ.
+        more: () => {
+          this.onHint('Ảnh chưa rõ, đang chụp thêm… giữ yên');
+          return this.running && this.video.videoWidth === vw ? this.grayOf(this.full, w, h) : null;
+        },
+      });
     } finally {
       this.busy = false;
     }

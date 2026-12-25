@@ -24,10 +24,11 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import androidx.webkit.ServiceWorkerClientCompat;
+import androidx.webkit.ServiceWorkerControllerCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
-import java.io.IOException;
 import java.util.Collections;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -37,14 +38,14 @@ import java.util.regex.Pattern;
  *
  * Trang chạy ở đúng địa chỉ thật (BuildConfig.TRANG). Lần mở đầu tiên lấy bản gói sẵn trong ứng dụng nên
  * không cần mạng. Khi có mạng, trang tự cài service worker (sw.js) và tự lên bản mới như khi mở bằng
- * trình duyệt; từ đó service worker đưa tệp, bản gói sẵn chỉ còn để dự phòng.
+ * trình duyệt. Bản gói sẵn mà mới hơn bản trên mạng thì dùng bản gói sẵn (xem BanTrang).
  */
 public class MainActivity extends Activity {
     private static final int XIN_CAMERA = 1, XIN_LUU_TEP = 2, CHON_TEP = 3;
-    /** Đọc được tệp .xlsx cần DecompressionStream('deflate-raw'), có từ Chrome 103. */
-    private static final int WEBVIEW_TOI_THIEU = 103;
+    /** Dưới bản này WebView không đọc nổi cú pháp của trang (xem js/tuong-thich.js). */
+    private static final int WEBVIEW_TOI_THIEU = 85;
 
-    private static final Uri TRANG = Uri.parse(BuildConfig.TRANG);
+    static final Uri TRANG = Uri.parse(BuildConfig.TRANG);
 
     /**
      * Ẩn BarcodeDetector trước khi trang chạy, để trang đọc QR bằng jsQR (vendor/jsQR.js).
@@ -54,6 +55,7 @@ public class MainActivity extends Activity {
     private static final String MA_DAU_TRANG = "delete window.BarcodeDetector;\n";
 
     private WebView web;
+    private BanTrang banTrang;
     private LuuTep luuTep;
     private PermissionRequest choCamera;
     private ValueCallback<Uri[]> choTep;
@@ -80,6 +82,16 @@ public class MainActivity extends Activity {
             WebViewCompat.addDocumentStartJavaScript(web, MA_DAU_TRANG + LuuTep.MA_TRANG,
                     Collections.singleton(TRANG.getScheme() + "://" + TRANG.getAuthority()));
         }
+        banTrang = new BanTrang(this);
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_BASIC_USAGE)
+                && WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)) {
+            ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat() {
+                @Override
+                public WebResourceResponse shouldInterceptRequest(WebResourceRequest r) {
+                    return banTrang.traLoi(r, true);
+                }
+            });
+        }
         web.setWebViewClient(new Trang());
         web.setWebChromeClient(new KhungTrang());
 
@@ -92,14 +104,14 @@ public class MainActivity extends Activity {
         if (!m.find() || Integer.parseInt(m.group(1)) >= WEBVIEW_TOI_THIEU) return;
         new AlertDialog.Builder(this)
                 .setTitle("Cần cập nhật WebView")
-                .setMessage("Máy đang dùng Android System WebView bản " + m.group(1) + ", đã cũ nên DT Maker có thể chạy không đúng. "
+                .setMessage("Máy đang dùng Android System WebView bản " + m.group(1) + ", quá cũ nên DT Maker không chạy được. "
                         + "Thầy cô cập nhật \"Android System WebView\" và \"Chrome\" trong CH Play rồi mở lại ứng dụng.")
                 .setPositiveButton("Mở CH Play", (d, w) -> moNgoai(Uri.parse("market://details?id=com.google.android.webview")))
                 .setNegativeButton("Để sau", null)
                 .show();
     }
 
-    private static boolean cungTrang(Uri u) {
+    static boolean cungTrang(Uri u) {
         return TRANG.getScheme().equals(u.getScheme()) && TRANG.getAuthority().equals(u.getAuthority());
     }
 
@@ -114,24 +126,10 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ tải trang
 
     private class Trang extends WebViewClient {
-        /**
-         * Chỉ được gọi khi service worker chưa đưa tệp (lần đầu mở, hoặc bộ nhớ của trang đã bị xoá):
-         * lấy bản gói sẵn. Hàm này chạy ở luồng phụ.
-         */
+        // Service worker đưa được tệp rồi thì trang không hỏi tới đây nữa, trừ version.json.
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
-            Uri u = r.getUrl();
-            String goc = TRANG.getPath(), duong = u.getPath();
-            if (!"GET".equals(r.getMethod()) || !cungTrang(u) || duong == null || !duong.startsWith(goc)) return null;
-            String tep = duong.substring(goc.length());
-            if (tep.isEmpty()) tep = "index.html";
-            // version.json và sw.js không gói sẵn: luôn hỏi máy chủ để biết có bản mới.
-            try {
-                return new WebResourceResponse(kieu(tep), "utf-8", 200, "OK",
-                        Collections.singletonMap("Cache-Control", "no-cache"), getAssets().open("trang/" + tep));
-            } catch (IOException e) {
-                return null; // không có sẵn: tải từ mạng
-            }
+            return banTrang.traLoi(r, false);
         }
 
         @Override
@@ -149,20 +147,6 @@ public class MainActivity extends Activity {
                 recreate();
             }
             return true;
-        }
-    }
-
-    private static String kieu(String tep) {
-        String duoi = tep.substring(tep.lastIndexOf('.') + 1);
-        switch (duoi) {
-            case "html": return "text/html";
-            case "js": return "text/javascript";
-            case "css": return "text/css";
-            case "svg": return "image/svg+xml";
-            case "png": return "image/png";
-            case "json": return "application/json";
-            case "webmanifest": return "application/manifest+json";
-            default: return "application/octet-stream";
         }
     }
 

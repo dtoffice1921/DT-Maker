@@ -1,13 +1,82 @@
 // Đọc và ghi tệp Excel (.xlsx) tối giản, không cần thư viện ngoài.
-// Đọc: giải nén bằng DecompressionStream('deflate-raw') của trình duyệt.
+// Đọc: giải nén bằng DecompressionStream('deflate-raw') của trình duyệt; máy cũ chưa có (Chrome dưới 103) thì tự giải nén.
 // Ghi: đóng gói zip không nén (store), Excel, Numbers, Google Sheets đều mở được.
 
 // ------------------------------------------------------------------ zip
 
 async function inflateRaw(bytes) {
-  const ds = new DecompressionStream('deflate-raw');
+  let ds;
+  try { ds = new DecompressionStream('deflate-raw'); } catch { return inflateJs(bytes); }
   const stream = new Blob([bytes]).stream().pipeThrough(ds);
   return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+// Giải nén deflate (RFC 1951) viết bằng JavaScript thuần.
+export function inflateJs(src) {
+  let out = new Uint8Array(Math.max(1024, src.length * 4)), n = 0, pos = 0, bit = 0, nb = 0;
+  const need = (k) => { if (n + k > out.length) { const o = new Uint8Array(Math.max(out.length * 2, n + k)); o.set(out); out = o; } };
+  const bits = (k) => {
+    while (nb < k) { if (pos >= src.length) throw new Error('Tệp Excel bị hỏng'); bit |= src[pos++] << nb; nb += 8; }
+    const v = bit & ((1 << k) - 1); bit >>>= k; nb -= k; return v;
+  };
+  const table = (len) => {
+    const cnt = new Uint16Array(16), off = new Uint16Array(16), sym = new Uint16Array(len.length);
+    for (const l of len) cnt[l]++;
+    cnt[0] = 0;
+    for (let i = 1; i < 16; i++) off[i] = off[i - 1] + cnt[i - 1];
+    len.forEach((l, i) => { if (l) sym[off[l]++] = i; });
+    return { cnt, sym };
+  };
+  const code = ({ cnt, sym }) => {
+    let c = 0, first = 0, idx = 0;
+    for (let l = 1; l < 16; l++) {
+      c |= bits(1);
+      if (c - first < cnt[l]) return sym[idx + c - first];
+      idx += cnt[l]; first = (first + cnt[l]) << 1; c <<= 1;
+    }
+    throw new Error('Tệp Excel bị hỏng');
+  };
+  const LB = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+  const LX = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+  const DB = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+  for (let last = 0; !last;) {
+    last = bits(1);
+    const kind = bits(2);
+    if (kind === 0) {
+      bit = 0; nb = 0;
+      const len = src[pos] | (src[pos + 1] << 8); pos += 4;
+      need(len); out.set(src.subarray(pos, pos + len), n); n += len; pos += len;
+      continue;
+    }
+    if (kind === 3) throw new Error('Tệp Excel bị hỏng');
+    let lit, dist;
+    if (kind === 1) {
+      lit = table(Array.from({ length: 288 }, (_, i) => (i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8)));
+      dist = table(new Array(30).fill(5));
+    } else {
+      const nl = bits(5) + 257, nd = bits(5) + 1, nc = bits(4) + 4, cl = new Array(19).fill(0);
+      for (let i = 0; i < nc; i++) cl[[16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15][i]] = bits(3);
+      const ct = table(cl), len = [];
+      while (len.length < nl + nd) {
+        const s = code(ct);
+        if (s < 16) { len.push(s); continue; }
+        const v = s === 16 ? len[len.length - 1] : 0;
+        for (let k = s === 16 ? 3 + bits(2) : s === 17 ? 3 + bits(3) : 11 + bits(7); k > 0; k--) len.push(v);
+      }
+      lit = table(len.slice(0, nl)); dist = table(len.slice(nl, nl + nd));
+    }
+    for (;;) {
+      const s = code(lit);
+      if (s === 256) break;
+      if (s < 256) { need(1); out[n++] = s; continue; }
+      const len = LB[s - 257] + bits(LX[s - 257]);
+      const d = code(dist), back = DB[d] + bits(d < 4 ? 0 : (d >> 1) - 1);
+      if (!(back <= n)) throw new Error('Tệp Excel bị hỏng');
+      need(len);
+      for (let k = 0; k < len; k++, n++) out[n] = out[n - back];
+    }
+  }
+  return out.slice(0, n);
 }
 
 export async function unzip(buf) {

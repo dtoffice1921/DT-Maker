@@ -9,12 +9,14 @@ import { SheetCamera, dropKept, hasKept } from './camera.js';
 import { FORMS, formOf, DEFAULT_FORM } from './phieu/index.js';
 import { exportTestSet, exportMarked } from './bokiemtra.js';
 import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
+import { sameSheet, doubts, noise, NOISY, keepP3Flags } from './chupthem.js';
 import { readExamFiles, checkMap, showNodes, MAP_V } from './dethi.js';
 import { byStudent, byQuestion, usedCodes, content, worstFirst, WEAK } from './phantich.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const root = $('#app');
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+worker.addEventListener('error', (ev) => toast('Không nạp được bộ đọc phiếu: ' + (ev.message || 'trình duyệt quá cũ'), 6000));
 let seq = 0;
 function ask(msg, transfer) {
   return new Promise((res) => {
@@ -756,7 +758,12 @@ function gradeTab(e, body) {
     camera = new SheetCamera(video, overlay, worker, {
       form: formOf(e).id,
       onHint: (t) => { hint.textContent = t; },
-      onCapture: (frame) => handleFrame(e, frame, ui),
+      // Có lỗi giữa chừng thì báo ra và chụp tiếp được, không để màn hình đứng ở "Đang đọc phiếu…".
+      onCapture: (frame) => handleFrame(e, frame, ui).catch((err) => {
+        sound.play('err');
+        showBanner(ui, 'err', 'Lỗi khi chấm phiếu', [String(err && err.message || err)], [], 5000);
+        return 'error';
+      }),
     });
     try { await camera.start(); camBtn.textContent = 'Tắt camera'; } catch { camera = null; toast('Không mở được camera. Trang cần chạy qua https và được cho phép dùng camera.', 5000); }
   };
@@ -821,8 +828,54 @@ const TIPS = {
   markers: 'Vuốt phẳng phiếu, chụp thẳng và đủ sáng, không để bóng che phiếu.',
 };
 
+// Đọc một khung hình. Khung từ camera (có frame.more) còn chỗ cần xem lại thì xem vì sao:
+//  - ảnh rõ: giữ nguyên kết quả và lời báo, vì chỗ nghi ngờ nằm ở bài làm (tô nhạt, tẩy, gạch bỏ);
+//  - ảnh mờ (camera chưa kịp lấy nét): chụp lại vài lần, lấy khung nét nhất;
+//  - ảnh nhiễu hạt, camera quá thấp, hoặc thử mãi chưa đọc được: chụp thêm rồi gộp (xem js/chupthem.js).
+async function readFrame(e, frame) {
+  const base = { type: 'process', form: formOf(e).id, w: frame.w, h: frame.h, corners: frame.corners || null };
+  const open = (r) => activeFlags(r, e.settings).length;
+  const first = frame.more ? frame.data.slice() : null;
+  const r = await ask({ ...base, data: frame.data }, [frame.data.buffer]);
+  if (!first || (r.ok ? !open(r) : !frame.final)) return r;
+  const wait = () => new Promise((res) => setTimeout(res, 250)); // giãn ra một chút cho camera kịp lấy nét
+  if (r.ok && Math.min(frame.w, frame.h) >= 700 && noise(r.rect) < NOISY) {
+    const blurry = (x) => x.flags.some((f) => f.part === 'photo');
+    let best = r;
+    for (let k = 0; k < 3 && blurry(best); k++) {
+      await wait();
+      const d = frame.more();
+      if (!d) break;
+      const x = await ask({ ...base, data: d }, [d.buffer]);
+      if (x.ok && x.made === r.made && x.sharp > best.sharp) best = x;
+    }
+    return best;
+  }
+  const shots = [first];
+  for (let k = 0; k < 3; k++) {
+    await wait();
+    const d = frame.more();
+    if (!d) break;
+    shots.push(d);
+  }
+  const t0 = Date.now(), reads = [];
+  for (const data of shots) {
+    if (reads.length >= 2 && Date.now() - t0 > 6000) break; // máy chậm: đủ 2 khung thì thôi, không bắt thầy chờ
+    reads.push(await ask({ ...base, data, loc: 4 }, [data.buffer]));
+  }
+  const n = counts(e.settings), same = sameSheet(reads, n);
+  if (same.length < 2) return r.ok || !same.length || open(same[0]) ? r : same[0];
+  const m = await ask({ type: 'merge', form: base.form, rects: same.map((x) => x.rect) });
+  if (!m.ok) return r;
+  if (r.ok && r.made !== m.made && !/[-*]/.test(r.made)) return r;
+  const key = (e.keys || {})[m.made];
+  m.flags.push(...doubts(m, same, n), ...(r.ok ? keepP3Flags(m, r, key ? score(m.answers, key, e.settings).detail.p3 : []) : []));
+  m.shots = same.length;
+  return r.ok && open(m) > open(r) ? r : m;
+}
+
 async function handleFrame(e, frame, ui, label) {
-  const r = await ask({ type: 'process', form: formOf(e).id, w: frame.w, h: frame.h, data: frame.data, corners: frame.corners || null }, [frame.data.buffer]);
+  const r = await readFrame(e, frame);
   if (!r.ok) {
     if (!frame.final) return 'retry';
     if (ui.mode === 'file') { ui.errs = (ui.errs || 0) + 1; toast(`${label}: ${r.error}. ${TIPS[r.code] || ''}`, 5000); return 'error'; }
@@ -836,6 +889,7 @@ async function handleFrame(e, frame, ui, label) {
     sbd: r.sbd, made: r.made, answers: r.answers, read: structuredClone(r.answers), readMade: r.made, readSbd: r.sbd,
     p3cols: r.p3cols,
     flags: r.flags, regions: r.regions, sharp: r.sharp, img, reviewed: false,
+    cam: frame.cam || '', shots: r.shots || 1, // cỡ khung hình camera và số khung đã gộp, để dò lỗi theo từng máy
   };
   applyScore(x, e);
 

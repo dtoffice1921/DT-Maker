@@ -1,10 +1,10 @@
 // Lưu sẵn mọi tệp của trang để chấm được khi không có mạng.
 // Có mạng: lấy bản mới nhất từ máy chủ (chờ tối đa 4 giây), rồi cất lại vào bộ nhớ.
 // Mất mạng hoặc mạng quá chậm: dùng bản đã cất.
-const VERSION = '2026-12-24-37';
+const VERSION = '2026-12-25-1';
 const CACHE = 'dt-maker-' + VERSION;
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'vendor/jsQR.js',
-  'js/app.js', 'js/version.js', 'js/camera.js', 'js/keys.js', 'js/qr.js', 'js/scoring.js', 'js/store.js', 'js/worker.js', 'js/xlsx.js', 'js/marks.js', 'js/bokiemtra.js', 'js/congthuc.js', 'js/dethi.js', 'js/phantich.js',
+  'js/tuong-thich.js', 'js/app.js', 'js/version.js', 'js/chupthem.js', 'js/camera.js', 'js/keys.js', 'js/qr.js', 'js/scoring.js', 'js/store.js', 'js/worker.js', 'js/xlsx.js', 'js/marks.js', 'js/bokiemtra.js', 'js/congthuc.js', 'js/dethi.js', 'js/phantich.js',
   'js/phieu/index.js', 'js/phieu/tnmaker2025/index.js', 'js/phieu/tnmaker2025/doc-phieu.js', 'js/phieu/tnmaker2025/omr.js', 'js/phieu/tnmaker2025/template.js',
   'js/phieu/bgd1239/index.js', 'js/phieu/bgd1239/doc-phieu.js', 'js/phieu/bgd1239/omr.js', 'js/phieu/bgd1239/template.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png', 'icons/icon-maskable-192.png', 'icons/icon-maskable-512.png'];

@@ -14,7 +14,7 @@ if (tepKhoa.exists()) tepKhoa.withInputStream { khoa.load(it) }
 // Chép nguyên trang vào ứng dụng để mở được cả khi chưa có mạng.
 // Danh sách tệp lấy từ sw.js nên thêm tệp cho trang thì không phải sửa ở đây.
 def tepTrang = (new File(goc, 'sw.js').getText('UTF-8') =~ /(?s)const FILES = \[(.*?)\];/)[0][1]
-        .findAll(/'([^']+)'/) { it[1] }.findAll { it != './' }
+        .findAll(/'([^']+)'/) { it[1] }.findAll { it != './' } + ['sw.js', 'version.json']
 
 abstract class ChepTrang extends DefaultTask {
     @Internal abstract DirectoryProperty getGoc()

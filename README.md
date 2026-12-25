@@ -63,14 +63,20 @@ npx serve .
 
 Mở địa chỉ mà lệnh in ra. Camera chỉ chạy trên `https` hoặc `localhost`.
 
+## Điện thoại cũ
+
+- `js/tuong-thich.js` nạp trước mọi tệp khác, bù các lệnh mà WebView/Chrome từ 85 tới 97 chưa có (`structuredClone`, `replaceChildren`). Dưới 85 thì báo cần cập nhật thay vì màn hình trắng. `js/xlsx.js` tự giải nén khi trình duyệt chưa có `deflate-raw` (dưới 103).
+- `js/chupthem.js`: khung hình camera đầu tiên còn chỗ cần xem lại mà ảnh nhiễu hạt, mờ hoặc camera quá thấp thì chụp thêm tới 3 khung, lọc nhiễu, gộp trung bình rồi cho bộ đọc đọc ảnh đã gộp. Ảnh rõ thì giữ nguyên kết quả và lời báo của khung đầu. Bộ đọc phiếu không bị sửa.
+- Tệp "Xuất bộ kiểm tra" có ghi thêm cỡ khung hình camera (`cam`), số khung đã gộp (`shots`) và bản trình duyệt (`may`) để dò lỗi theo từng máy.
+
 ## Ứng dụng Android (DTMaker.apk)
 
 Thư mục `android/` là vỏ Android mở trang DT Maker trong WebView, không có mã chấm riêng.
 
-- **Tệp của trang** (theo danh sách trong `sw.js`) được gói sẵn vào APK lúc dựng, nên lần mở đầu tiên không cần mạng. Ứng dụng chạy ở đúng địa chỉ `https://dtoffice1921.github.io/DT-Maker/`, nên khi có mạng trang tự lên bản mới như khi mở bằng trình duyệt. Sửa trang thì **không phải dựng lại APK**; chỉ dựng lại khi sửa thư mục `android/`.
+- **Tệp của trang** (theo danh sách trong `sw.js`) được gói sẵn vào APK lúc dựng, nên lần mở đầu tiên không cần mạng. Ứng dụng chạy ở đúng địa chỉ `https://dtoffice1921.github.io/DT-Maker/`, nên khi có mạng trang tự lên bản mới như khi mở bằng trình duyệt. Ứng dụng so số phiên bản gói sẵn với `version.json` trên mạng và dùng bản nào mới hơn (`BanTrang.java`). Sửa trang thì **không phải dựng lại APK**; chỉ dựng lại khi sửa thư mục `android/`.
 - **Dữ liệu** nằm trong bộ nhớ riêng của ứng dụng, tách với dữ liệu của trang mở bằng Chrome. Gỡ ứng dụng là mất dữ liệu.
 - **Tệp xuất ra** (Excel, PDF) lưu vào `Tải xuống/DT Maker`, lưu xong có nút Mở và Chia sẻ.
-- Cần Android 7 trở lên và Android System WebView bản 103 trở lên.
+- Cần Android 7 trở lên và Android System WebView (hay Chrome) bản 85 trở lên. Bản cũ hơn thì ứng dụng báo cập nhật.
 
 Dựng (cần JDK 17 trở lên, Android SDK, Gradle 8.13 trở lên trong dòng 8.x):
 
