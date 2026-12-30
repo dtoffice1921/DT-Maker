@@ -47,7 +47,7 @@ const btn = (t, root = d) => [...root.querySelectorAll('button,a')].find((b) => 
 async function until(fn, what, ms = 25000) { const t = Date.now(); for (;;) { let v; try { v = fn(); } catch {} if (v) return v; if (Date.now() - t > ms) throw new Error('chờ quá lâu: ' + what); await sleep(60); } }
 const click = async (t, root) => (await until(() => { const b = btn(t, root || d); return b && !b.disabled && b; }, 'nút ' + t)).click();
 async function load(hash) {
-  f.src = '../index.html?t=' + Math.random() + (hash || ''); await new Promise((r) => { f.onload = r; });
+  if (!hash) sessionStorage.clear(); f.src = '../index.html?t=' + Math.random() + (hash || ''); await new Promise((r) => { f.onload = r; });
   w = f.contentWindow; d = f.contentDocument; w.confirm = () => true;
   w.navigator.mediaDevices.getUserMedia = async () => { gum++; const s = cam.captureStream(12); streams.push(s); return s; };
   w.addEventListener('error', (e) => ok(false, 'lỗi trang: ' + e.message)); w.addEventListener('unhandledrejection', (e) => ok(false, 'lỗi trang: ' + (e.reason && e.reason.message || e.reason)));
@@ -148,7 +148,8 @@ async function runKe() {
   // mở lại bài vừa chấm trong lúc chờ
   await next(); await sleep(500); await click('Mở lại bài vừa chấm'); await seen(); ok(/Bài số 7/.test(q('.rvhead').textContent), 'đang chờ, mở lại bài vừa chấm'); btn('‹', q('.soat')).click(); await until(() => !q('.soat'), 'đóng'); sheet = S[6].img; await still(3500, 'đã thôi chờ: phải bấm mới chụp', /Bấm "Chụp ngay"/);
   // chụp lại
-  await click('Chụp ngay'); await auto(6, 'bài 8'); sheet = S[4].img; await click('Chụp lại'); await until(() => q('.redo:not([hidden])'), 'thanh chụp lại'); await still(3500, 'Chụp lại: chờ thầy bấm'); await click('Chụp ngay'); await seen(); ok(await N() === 8, 'chụp lại thay đúng bài số 8');
+  await click('Chụp ngay'); await click('Là bài khác, lưu bài số 8'); await seen(); // cùng số báo danh với bài 4
+  sheet = S[4].img; await click('Chụp lại'); await until(() => q('.redo:not([hidden])'), 'thanh chụp lại'); await still(3500, 'Chụp lại: chờ thầy bấm'); await click('Chụp ngay'); await seen(); ok(await N() === 8, 'chụp lại thay đúng bài số 8');
   // tự động quét như cũ
   await next(); q('.autosw input').click(); sheet = null; await sleep(1500); sheet = S[2].img; await until(() => q('.banner:not([hidden])') || q('.modal'), 'tự động'); ok(!q('.soat'), 'bật Tự động quét: chấm liên tục như cũ');
   log(bad ? `XONG, ${bad} chỗ SAI` : 'XONG, ĐẠT HẾT');
