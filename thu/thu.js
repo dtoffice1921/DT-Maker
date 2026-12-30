@@ -55,7 +55,7 @@ async function load(hash) {
 }
 const db = () => new Promise((res) => { const r = w.indexedDB.open('dt-maker'); r.onsuccess = () => { const t = r.result.transaction(['exams', 'sheets']), a = t.objectStore('exams').getAll(), b = t.objectStore('sheets').getAll(); t.oncomplete = () => { r.result.close(); res({ exams: a.result.sort((x, y) => x.created - y.created), sheets: b.result.sort((x, y) => x.time - y.time) }); }; }; });
 class Stop extends Error {}
-const step = async (n) => { log('— ' + n); if (stopAt === n) { await sleep(300); throw new Stop(); } };
+const step = async (n) => { log('— ' + n); if ((stopAt || '').split(',').includes(n)) { await sleep(300); const b = document.createElement('button'); b.textContent = 'Tiếp sau ' + n; b.style.cssText = 'position:fixed;left:420px;bottom:20px;font-size:20px'; document.body.append(b); await new Promise((r) => { b.onclick = r; }); b.remove(); } };
 const pts = () => q('.rvhead .score').textContent;
 const shoot = async (i) => { sheet = S[i].img; await sleep(700); await click('Chụp ngay'); };
 const seen = () => until(() => q('.soat .rvhead'), 'màn hình bài vừa chấm');
