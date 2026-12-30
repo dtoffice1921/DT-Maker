@@ -80,7 +80,7 @@ async function manual(name, sd, cu) {
     ev = []; const a = performance.now(); await click('Chụp ngay'); await seen(); const b = performance.now(); await sleep(150); add(`${name}, Chụp ngay`, b - a, parts(a, b), good(s.a)); await sleep(500);
   }
   for (let i = 0; i < LAN; i++) { // tờ mới đã nằm sẵn rồi mới bấm Chụp bài tiếp theo
-    s = newSheet(sd); show = s.fr; await sleep(700); ev = []; const a = performance.now(); await click('Chụp bài tiếp theo'); await until(() => !q('.soat'), 'đóng'); const c = performance.now(); await seen(); const b = performance.now(); await sleep(150); add(`${name}, Chụp bài tiếp theo (tờ mới nằm sẵn)`, b - a, `về camera ${(c - a).toFixed(0)}, ` + parts(a, b), good(s.a)); await sleep(500);
+    s = newSheet(sd); show = s.fr; await sleep(2500); ev = []; const a = performance.now(); await click('Chụp bài tiếp theo'); await until(() => !q('.soat'), 'đóng'); const c = performance.now(); await seen(); const b = performance.now(); await sleep(150); add(`${name}, Chụp bài tiếp theo (tờ mới nằm sẵn)`, b - a, `về camera ${(c - a).toFixed(0)}, ` + parts(a, b), good(s.a)); await sleep(500);
   }
   for (let i = 0; i < LAN; i++) { // bấm trước, đổi tờ sau
     await click('Chụp bài tiếp theo'); await until(() => /vừa chấm/.test(q('.hint') && q('.hint').textContent), 'thấy tờ cũ'); s = newSheet(sd); await sleep(300); show = null; await sleep(500); ev = []; const a = performance.now(); show = s.fr; await seen(); const b = performance.now(); await sleep(150); add(`${name}, đổi tờ sau khi bấm`, b - a, parts(a, b), good(s.a)); await sleep(500);
