@@ -846,6 +846,7 @@ function gradeTab(e, body) {
   // Mở bài vừa chụp trên cả màn hình: soát, sửa, ghi điểm, rồi mới chụp bài tiếp theo. Camera vẫn giữ mở ở dưới
   // để iPhone không hỏi quyền lại. e.pending nhớ bài đang soát, nên khoá máy hay thoát ra mở lại vẫn thấy bài đó.
   ui.review = async (id, fromFile = false) => {
+    if (!document.contains(body) || reviewing) return; // thầy đã sang thẻ khác: e.pending còn đó, quay lại sẽ mở
     if (camera) camera.hold = true;
     setReviewing(true);
     const box = h('div', { class: 'soat' });
@@ -855,7 +856,7 @@ function gradeTab(e, body) {
       box.remove();
       setReviewing(false);
       paintMode();
-      if (!ui.retake) ui.last.replaceChildren(...(ui.lastId ? [h('button', { class: 'link', onclick: () => ui.review(ui.lastId) }, 'Mở lại bài vừa chấm')] : []));
+      if (!ui.retake) ui.last.replaceChildren(...(ui.lastId ? [h('button', { class: 'link', onclick: () => { if (!ui.shot) ui.review(ui.lastId); } }, 'Mở lại bài vừa chấm')] : []));
       if (camera && camera.alive()) { camera.hold = false; camera.seen = null; } else if (reopen || camera) { stopCamera(); await openCam(); }
     };
     rv.next = async () => { ui.lastId = id; e.pending = null; await exams.put(e); await shut(!fromFile); };
@@ -1670,11 +1671,12 @@ async function sheetPage(id, app, mount = () => true, rv = null) {
     cv.addEventListener('dblclick', () => setZoom(view.zoom > 1 ? 1 : 2.5));
     if (view.zoom > 1) { setZoom(view.zoom); requestAnimationFrame(() => { wrap.scrollLeft = view.sx; wrap.scrollTop = view.sy; }); }
     const dot = (c, t, dashed) => h('span', { class: 'lg' }, h('i', { style: `border-color:${c};${dashed ? 'border-style:dashed;' : ''}` }), t);
+    const legend = key ? h('div', { class: 'legend' }, x.score ? h('span', { class: 'lg' }, h('b', { style: 'color:#dc2626' }, fmt(x.score.total)), 'điểm máy chấm, ghi ở ô Điểm') : null, dot(MARK.ok, 'Tô đúng'), dot(MARK.bad, 'Tô sai'), dot(MARK.blank, 'Đáp án câu (chữ số) bỏ trống hoặc tô sai'), dot(MARK.blank, 'Đáp án đúng của câu sai (Phần I, II)', true))
+        : h('div', { class: 'muted' }, `Chưa có đáp án mã đề ${x.made} nên chưa khoanh được.`);
     return h('details', { open: true }, h('summary', {}, 'Ảnh cả phiếu'),
-      key ? h('div', { class: 'legend' }, x.score ? h('span', { class: 'lg' }, h('b', { style: 'color:#dc2626' }, fmt(x.score.total)), 'điểm máy chấm, ghi ở ô Điểm') : null, dot(MARK.ok, 'Tô đúng'), dot(MARK.bad, 'Tô sai'), dot(MARK.blank, 'Đáp án câu (chữ số) bỏ trống hoặc tô sai'), dot(MARK.blank, 'Đáp án đúng của câu sai (Phần I, II)', true))
-        : h('div', { class: 'muted' }, `Chưa có đáp án mã đề ${x.made} nên chưa khoanh được.`),
+      rv ? null : legend,
       h('div', { class: 'row left' }, key || x.score ? toggleBtn : null, zoomBtn),
-      wrap, navRow());
+      wrap, rv ? legend : null, navRow());
   }
 
   // Một câu gọn trên một khối: tên câu, lời báo, các nút chọn, ảnh khi cần.
