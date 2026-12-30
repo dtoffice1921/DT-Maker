@@ -74,7 +74,7 @@ async function run() {
   await until(() => q('.banner:not([hidden]) .bTitle'), 'tự chụp bài 1'); ok(q('.bTitle').textContent === `${vi(want(S[0].a))} điểm`, 'tự chụp bài 1: ' + q('.bTitle').textContent);
   ok(!q('.soat'), 'tự động: không mở màn hình soát'); await step('tu-dong-1');
   await until(() => q('.banner').hidden, 'tắt bảng'); await sleep(1500); ok((await db()).sheets.length === 1, 'để yên phiếu cũ: không chấm lại');
-  sheet = S[1].img; await until(() => /2 phiếu/.test(q('.tally').textContent), 'đổi phiếu tự chụp bài 2');
+  sheet = null; await sleep(1500); sheet = S[1].img; await until(() => /2 phiếu/.test(q('.tally').textContent), 'đổi phiếu tự chụp bài 2');
   let z = await db(); ok(z.sheets.length === 2 && z.exams[0].count === 2 && z.sheets[1].score.total === want(S[1].a), 'tự động: 2 bài, bài 2 ' + z.sheets[1].score.total); ok(!!q('.last .result'), 'tự động: thẻ bài vừa chấm như cũ');
   // 2. Sao chép
   btn('‹').click(); await until(() => q('button.copy'), 'trang đầu'); await step('trang-dau');
