@@ -51,7 +51,7 @@ function hook() {
   w.addEventListener('unhandledrejection', (e) => log('LỖI TRANG ' + (e.reason && e.reason.message)));
 }
 const open = () => new Promise((r) => { const x = w.indexedDB.open('dt-maker'); x.onsuccess = () => r(x.result); });
-async function load(hash) { f.src = '../index.html?t=' + Math.random() + (hash || ''); await new Promise((r) => { f.onload = r; }); w = f.contentWindow; d = f.contentDocument; hook(); await until(() => q('#app').children.length, 'trang mở'); }
+async function load(hash) { const NH = +Q.get('nhan'); const iv = setInterval(() => { try { const nw = f.contentWindow; if (NH && nw.location.search && !nw.__nh) { nw.__nh = 1; Object.defineProperty(nw.navigator, 'hardwareConcurrency', { value: NH }); } } catch {} }, 1); f.src = '../index.html?t=' + Math.random() + (hash || ''); await new Promise((r) => { f.onload = r; }); clearInterval(iv); w = f.contentWindow; d = f.contentDocument; hook(); await until(() => q('#app').children.length, 'trang mở'); }
 async function setup(manual, cu) {
   sessionStorage.clear(); show = null; await load(); const D = await open();
   await new Promise((r) => { const t = D.transaction(['exams', 'sheets'], 'readwrite'), E = t.objectStore('exams'), S = t.objectStore('sheets'); E.clear(); S.clear();
@@ -96,8 +96,7 @@ async function auto(name, sd, cu) {
   burn(false);
 }
 async function run() {
-  if (Q.get('nhan')) log('');
-  const { VERSION } = await import('../js/version.js'); log(`Bản ${VERSION}, ${navigator.hardwareConcurrency} nhân, chiếm máy k=${K}, ${CU} bài có sẵn. ${navigator.userAgent}`);
+  const { VERSION } = await import('../js/version.js'); log(`Bản ${VERSION}, ${navigator.hardwareConcurrency} nhân, chiếm máy k=${K}, giả ${Q.get('nhan') || 'không'} nhân, ${CU} bài có sẵn. ${navigator.userAgent}`);
   const all = { ro0: () => manual('Ảnh rõ, 0 bài', 0, 0), ro: () => manual(`Ảnh rõ, ${CU} bài`, 0, CU), nhieu: () => manual(`Ảnh nhiễu, ${CU} bài`, 14, CU), tdro: () => auto(`Ảnh rõ, ${CU} bài`, 0, CU), tdnhieu: () => auto(`Ảnh nhiễu, ${CU} bài`, 14, CU) };
   for (const n of CO.length ? CO : Object.keys(all)) { try { await all[n](); } catch (e) { log('LỖI ' + n + ' ' + e.message + ' màn hình: ' + d.body.innerText.slice(0, 300)); burn(false); } }
   log('--- trung vị'); for (const [n, a] of Object.entries(res)) log(`${n}: ${med(a).toFixed(0)}`); log('XONG');

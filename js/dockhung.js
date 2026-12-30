@@ -10,7 +10,9 @@ import { sameSheet, doubts, noise, NOISY, keepP3Flags } from './chupthem.js';
 
 const STEP = 250;   // giãn các lần chụp thêm một chút cho camera kịp lấy nét
 const MORE = 3;     // số khung chụp thêm
-const LIMIT = 6000; // máy chậm: quá chừng này mà đã đọc đủ 2 khung thì thôi, không bắt thầy chờ
+// Máy chậm thì không bắt thầy chờ đọc đủ 4 khung: quá 1,2 giây mà đã có 3 khung, hay quá 6 giây mà có 2 khung, thì gộp
+// luôn. Đo trên 113 phiếu thật thêm nhiễu: gộp 4 khung đúng hẳn 103 phiếu, 3 khung 102, 2 khung 99, một khung 16.
+const enough = (done, ms) => (done >= 3 && ms > 1200) || (done >= 2 && ms > 6000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // readers: { ask, lanes }. form: mã loại phiếu. n: số câu từng phần. open(r): số chỗ cần xem lại.
@@ -26,11 +28,12 @@ export async function readFrame(readers, frame, { form, n, open, p3Right = () =>
     await sleep(STEP);
     return stop ? null : frame.more();
   }))) : [];
-  // Đọc các khung, mỗi lúc không quá lanes khung; go(): còn cần đọc tiếp không.
+  // Đọc các khung, mỗi lúc không quá lanes khung; go(): còn cần đọc tiếp không. Khung thứ 4 đợi 3 khung đầu đọc xong
+  // rồi mới xét có cần tới nó không.
   const readAll = (list, opt, lanes, go) => {
     const jobs = [];
     list.forEach((p, k) => {
-      jobs[k] = Promise.all([p, jobs[k - lanes]]).then(([d]) => (d && !stop && go() ? readers.ask({ ...base, ...opt, data: d }, [d.buffer]) : null));
+      jobs[k] = Promise.all([p, ...(k >= 3 ? jobs.slice(0, k) : [jobs[k - lanes]])]).then(([d]) => (d && !stop && go() ? readers.ask({ ...base, ...opt, data: d }, [d.buffer]) : null));
       jobs[k].catch(() => {});
     });
     return jobs;
@@ -40,7 +43,7 @@ export async function readFrame(readers, frame, { form, n, open, p3Right = () =>
     const t0 = Date.now(), ahead = early; let done = 0;
     // Đọc trước khi biết chắc ảnh nhiễu thì đọc bản chép, khung gốc còn để dùng nếu hoá ra ảnh chỉ mờ.
     const list = [first, ...shots].map((p) => (ahead ? Promise.resolve(p).then((d) => d && d.slice()) : p));
-    const jobs = readAll(list, { loc: 4 }, lanes, () => early === ahead && !(done >= 2 && Date.now() - t0 > LIMIT));
+    const jobs = readAll(list, { loc: 4 }, lanes, () => early === ahead && !enough(done, Date.now() - t0));
     jobs.forEach((j) => j.then((x) => { if (x) done++; }, () => {}));
     return jobs;
   };
