@@ -814,7 +814,7 @@ function gradeTab(e, body) {
   } });
   const openCam = async () => {
     readers.warm();
-    camera = new SheetCamera(video, overlay, worker, {
+    camera = new SheetCamera(video, overlay, ask, {
       form: formOf(e).id,
       auto: !e.manual,
       onHint: (t) => { hint.textContent = t; },
@@ -887,7 +887,7 @@ function gradeTab(e, body) {
   ui.review = async (id, fromFile = false, shot = null) => {
     setNext(null);
     if (!document.contains(body) || reviewing) return; // thầy đã sang thẻ khác: e.pending còn đó, quay lại sẽ mở
-    if (camera) camera.hold = true;
+    if (camera) camera.rest(!fromFile);
     setReviewing(true);
     const box = h('div', { class: 'soat' });
     const rv = { e, fromFile, shot };
@@ -1080,6 +1080,7 @@ async function saveOne(e, x, ui, shot) {
   await exams.put(e);
   if (k < 0) sound.play(x.status === 'ok' ? 'ok' : 'warn');
   await ui.review(x.id, ui.mode === 'file', { ...shot, idx: old ? list.indexOf(old) : list.length });
+  if (camera) readers.train({ type: 'process', form: formOf(e).id, w: shot.rect.w, h: shot.rect.h, data: shot.rect.data });
   return 'ok';
 }
 

@@ -3,7 +3,7 @@
 //  - ảnh mờ (camera chưa kịp lấy nét): chụp lại vài lần, lấy khung nét nhất;
 //  - ảnh nhiễu hạt, camera quá thấp, hoặc thử mãi chưa đọc được: chụp thêm rồi gộp (xem js/chupthem.js).
 //
-// Để thầy không phải chờ: các khung chụp thêm được chụp sẵn trong lúc máy đang đọc khung đầu, rồi đọc cùng lúc trên
+// Để thầy không phải chờ: camera hay nhiễu thì các khung chụp thêm được chụp sẵn trong lúc máy đang đọc khung đầu, rồi đọc cùng lúc trên
 // các luồng đang rảnh (js/luongdoc.js). Camera lần trước đã nhiễu thì đọc luôn các khung đó, không đợi khung đầu
 // đọc xong. Cách gộp và cách quyết định vẫn như khi đọc lần lượt.
 import { sameSheet, doubts, noise, NOISY, keepP3Flags } from './chupthem.js';
@@ -20,9 +20,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // memo: nhớ camera đang nhiễu hay không giữa các lần chụp.
 export async function readFrame(readers, frame, { form, n, open, p3Right = () => [], isOld = null, memo = {} }) {
   const base = { type: 'process', form, w: frame.w, h: frame.h, corners: frame.corners || null };
-  let stop = false;
+  let stop = false, begin;
   const first = frame.more ? frame.data.slice() : null;
-  let last = Promise.resolve(true);
+  let last = new Promise((r) => { begin = r; });
+  if (memo.noisy !== false) begin(true); // camera xưa nay chụp rõ thì chỉ chụp thêm khi thật cần
   const shots = first ? Array.from({ length: MORE }, () => (last = last.then(async (ok) => {
     if (!ok || stop) return null;
     await sleep(STEP);
@@ -57,6 +58,7 @@ export async function readFrame(readers, frame, { form, n, open, p3Right = () =>
     const clear = r.ok && Math.min(frame.w, frame.h) >= 700 && noise(r.rect) < NOISY;
     if (first && r.ok) memo.noisy = !clear;
     if (!first || (r.ok ? !open(r) : !frame.final)) return r;
+    begin(true);
     if (frame.slow) frame.slow();
     if (clear) {
       early = false; // đoán sai: thôi các khung đang chờ đọc trước
@@ -81,5 +83,5 @@ export async function readFrame(readers, frame, { form, n, open, p3Right = () =>
     m.flags.push(...doubts(m, same, n), ...(r.ok ? keepP3Flags(m, r, p3Right(m)) : []));
     m.shots = same.length;
     return r.ok && open(m) > open(r) ? r : m;
-  } finally { stop = true; }
+  } finally { stop = true; begin(false); }
 }

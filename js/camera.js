@@ -2,11 +2,11 @@
 import { formById } from './phieu/index.js';
 
 export class SheetCamera {
-  constructor(video, overlay, worker, { form, auto = true, onCapture, onHint }) {
+  constructor(video, overlay, ask, { form, auto = true, onCapture, onHint }) {
     this.form = formById(form);
     this.video = video;
     this.overlay = overlay;
-    this.worker = worker;
+    this.ask = ask;        // gửi việc cho các luồng đọc phiếu (js/luongdoc.js)
     this.onCapture = onCapture;
     this.onHint = onHint || (() => {});
     this.small = document.createElement('canvas');
@@ -23,7 +23,8 @@ export class SheetCamera {
     this.lostSince = 0;
     this.pauseUntil = 0;
     this.fails = 0;
-    this.seq = 0;
+    this.askedAt = 0;      // lúc bắt đầu chờ bài kế tiếp
+    this.watchTo = 0;      // đang xem bài vừa chấm: tới lúc này thì thôi ngó chừng phiếu trong khung
     this.lostFrames = 0;   // số khung hình liền nhau không thấy phiếu
     this.newFrames = 0;    // số khung hình liền nhau thấy phiếu khác phiếu vừa chấm
     this.lastPrint = null; // dấu vân phiếu vừa chấm
@@ -70,24 +71,22 @@ export class SheetCamera {
     return out;
   }
 
-  ask(msg, transfer) {
-    return new Promise((res) => {
-      const id = ++this.seq;
-      const h = (e) => { if (e.data.id === id) { this.worker.removeEventListener('message', h); res(e.data); } };
-      this.worker.addEventListener('message', h);
-      this.worker.postMessage({ ...msg, id }, transfer);
-    });
-  }
-
   async loop() {
     while (this.running) {
       const vw = this.video.videoWidth, vh = this.video.videoHeight;
-      if (!vw || this.busy || this.hold || Date.now() < this.pauseUntil) { await sleep(120); continue; }
+      const peek = this.hold && Date.now() < this.watchTo;
+      if (!vw || this.busy || (this.hold && !peek) || Date.now() < this.pauseUntil) { await sleep(120); continue; }
       const s = 640 / Math.max(vw, vh);
       const w = Math.round(vw * s), h = Math.round(vh * s);
       const data = this.grayOf(this.small, w, h);
       const r = await this.ask({ type: 'detect', form: this.form.id, w, h, data }, [data.buffer]);
       if (!this.running) break;
+      if (this.hold && peek && !this.busy) {
+        // Thầy đang soát bài: chỉ nhớ phiếu trong khung có nằm yên không, để bấm "Chụp bài tiếp theo" là chụp được liền.
+        if (r.found) this.note(r.found.corners, r.print); else this.history = [];
+        for (let i = 0; i < 6 && this.hold; i++) await sleep(100);
+        continue;
+      }
       if (this.busy || this.hold || Date.now() < this.pauseUntil) continue;
       this.draw(r.found ? r.found.corners : null, w, h);
       if (!r.found) {
@@ -119,7 +118,8 @@ export class SheetCamera {
         else { this.onHint(this.once ? SAME : 'Đã chấm phiếu này. Lấy phiếu ra, đặt phiếu tiếp theo vào'); continue; }
       }
       if (!once) this.note(c, r.print);
-      if (!this.steady(0.015 * Math.max(w, h), once)) { if (!this.sameAt || this.fresh) this.onHint('Giữ yên điện thoại…'); continue; }
+      // Vừa bấm nút trên máy thì máy còn rung, chờ một chút.
+      if ((once && Date.now() - this.askedAt < SETTLE_MS) || !this.steady(0.015 * Math.max(w, h), once)) { if (!this.sameAt || this.fresh) this.onHint('Giữ yên điện thoại…'); continue; }
       this.history = [];
       const print = r.print;
       const ok = await this.capture(this.seen.corners);
@@ -168,7 +168,14 @@ export class SheetCamera {
   setAuto(on) { this.auto = on; this.once = false; this.history = []; }
 
   // Chờ và tự chụp đúng một bài kế tiếp.
-  waitNext() { this.once = true; this.fresh = true; this.sameAt = 0; this.armed = true; this.fails = 0; this.history = []; this.newFrames = 0; this.lostFrames = 0; }
+  // Trong lúc thầy soát bài máy đã thấy phiếu nằm yên thì tính luôn các lần thấy đó.
+  waitNext() {
+    const l = this.history, seen = l.length && Date.now() - l[l.length - 1].t < 1800 ? l : [];
+    this.once = true; this.fresh = true; this.sameAt = 0; this.armed = true; this.fails = 0; this.history = seen; this.newFrames = 0; this.lostFrames = 0; this.askedAt = Date.now();
+  }
+
+  // Mở bài vừa chấm lên soát: giữ camera, thôi chụp; ngó chừng phiếu trong khung thêm vài phút.
+  rest(watch) { this.hold = true; this.history = []; this.watchTo = watch ? Date.now() + 180000 : 0; }
 
   // Chờ lần đọc đang dở xong (khi thầy bấm "Chụp ngay" đúng lúc máy đang tự đọc).
   async idle() { while (this.busy) await sleep(40); }
@@ -231,6 +238,7 @@ function moved(a, b) {
 const OTHER = 0.035;    // hai lần thấy khác nhau từ mức này là phiếu khác
 const STILL = 0.02;     // dưới mức này là phiếu nằm yên, không có tay che thay đổi (đo: cùng tờ gần 0, khác tờ từ 0,05)
 const STEADY_MS = 450;  // máy chậm: hai lần thấy cách nhau chừng này là đủ
+const SETTLE_MS = 300;
 const SAME = 'Đây là bài vừa chấm. Đặt bài tiếp theo vào. Nếu là bài khác thì bấm "Chụp ngay"';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

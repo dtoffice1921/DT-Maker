@@ -5,6 +5,7 @@ await import('./scoring.test.mjs');
 await import('./phantich.test.mjs');
 await import('./chupthem.test.mjs');
 await import('./dockhung.test.mjs');
+await import('./camera.test.mjs');
 await import('./saochep.test.mjs');
 await import('./tobai.test.mjs');
 await import('./version.test.mjs');

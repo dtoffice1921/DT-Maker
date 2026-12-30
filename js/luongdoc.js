@@ -10,7 +10,7 @@ export function extraReaders(cores, memory) {
 
 export class Readers {
   constructor(main, make, extra) {
-    this.main = { w: main, load: 0.5, wait: new Map() }; // 0,5: bằng việc thì chọn luồng thêm trước, vì luồng chính còn dò phiếu
+    this.main = { w: main, load: 0, jobs: 0, reads: 0, wait: new Map() };
     this.make = make;
     this.extra = extra;
     this.more = [];
@@ -26,7 +26,7 @@ export class Readers {
     this.warmed = true;
     for (let i = 0; i < this.extra; i++) {
       try {
-        const l = { w: this.make(), load: 0, wait: new Map() };
+        const l = { w: this.make(), load: 0, jobs: 0, reads: 0, wait: new Map() };
         const drop = () => {
           this.more = this.more.filter((x) => x !== l);
           for (const rej of l.wait.values()) rej(new Error('Bộ đọc phiếu bị dừng giữa chừng, thầy chụp lại phiếu này.'));
@@ -46,13 +46,21 @@ export class Readers {
       const h = (e) => { if (e.data.id === id) { done(); res(e.data); } };
       l.w.addEventListener('message', h);
       l.wait.set(id, rej);
-      l.load++;
+      l.load++; l.jobs++;
+      if (msg.type !== 'ping' && msg.type !== 'detect') l.reads++;
       l.w.postMessage({ ...msg, id }, transfer);
     });
   }
 
-  // Giao cho luồng đang ít việc nhất.
+  // Giao cho luồng đang ít việc nhất. Trình duyệt chạy một đoạn mã lần đầu rất chậm, chạy nhiều lần rồi mới nhanh, nên
+  // việc dò phiếu xoay vòng cho luồng nào cũng quen việc, còn việc đọc phiếu ưu tiên luồng đã đọc nhiều hơn.
   ask(msg, transfer) {
-    return this.send([this.main, ...this.more].reduce((a, b) => (b.load < a.load ? b : a)), msg, transfer);
+    const better = msg.type === 'detect' ? (a, b) => b.jobs < a.jobs : (a, b) => b.reads > a.reads;
+    return this.send([this.main, ...this.more].reduce((a, b) => (b.load < a.load || (b.load === a.load && better(a, b)) ? b : a)), msg, transfer);
+  }
+
+  // Cho các luồng chưa đọc phiếu nào đọc thử ảnh phiếu vừa chấm (bỏ kết quả), trong lúc thầy đang xem bài.
+  train(msg) {
+    for (const l of [this.main, ...this.more]) if (l.reads < 2) for (let i = l.reads; i < 2; i++) this.send(l, { ...msg, data: msg.data.slice() }).catch(() => {});
   }
 }
