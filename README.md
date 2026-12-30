@@ -69,11 +69,19 @@ npx serve .
 
 Mở địa chỉ mà lệnh in ra. Camera chỉ chạy trên `https` hoặc `localhost`.
 
+## Tốc độ chụp và đọc
+
+- `js/luongdoc.js`: khi mở camera, trang mở thêm 1 tới 3 luồng đọc (tuỳ số nhân của máy). Lúc bấm chụp không phải chờ lần dò phiếu đang dở; khi phải đọc nhiều khung của cùng phiếu thì đọc cùng lúc. Sau bài đầu tiên, các luồng mới đọc thử ảnh vừa chấm để quen việc (trình duyệt chạy mã lần đầu rất chậm).
+- `js/dockhung.js`: đường đi từ một khung camera tới bài làm (đọc, chụp thêm, gộp). Camera hay nhiễu thì chụp sẵn và đọc trước các khung thêm; camera chụp rõ thì chỉ chụp thêm khi cần. Máy chậm gộp 3 khung là đủ (113 phiếu thật thêm nhiễu: gộp 4 khung đúng hẳn 103 phiếu, 3 khung 102, 2 khung 99).
+- Tắt Tự động quét: trong lúc thầy soát bài, máy vẫn ngó chừng tờ trong khung (tối đa 3 phút), nên bấm **Chụp bài tiếp theo** khi tờ mới đã nằm yên là chụp gần như ngay. Hai lần thấy cuối phải giống nhau cả vết tô mới chụp, để tay còn che thì chưa chụp.
+- Dò trùng dùng bản tóm tắt các bài đã chấm trong bộ nhớ (`sheets.heads` trong `js/store.js`), không nạp lại ảnh của mọi bài. Bài vừa đọc mở ra soát bằng ảnh còn trong bộ nhớ.
+- Mỗi bài ghi thêm `ms` (thời gian đọc phiếu, nén ảnh, số luồng), có trong tệp "Xuất bộ kiểm tra".
+
 ## Điện thoại cũ
 
 - `js/tuong-thich.js` nạp trước mọi tệp khác, bù các lệnh mà WebView/Chrome từ 85 tới 97 chưa có (`structuredClone`, `replaceChildren`). Dưới 85 thì báo cần cập nhật thay vì màn hình trắng. `js/xlsx.js` tự giải nén khi trình duyệt chưa có `deflate-raw` (dưới 103).
 - `js/chupthem.js`: khung hình camera đầu tiên còn chỗ cần xem lại mà ảnh nhiễu hạt, mờ hoặc camera quá thấp thì chụp thêm tới 3 khung, lọc nhiễu, gộp trung bình rồi cho bộ đọc đọc ảnh đã gộp. Ảnh rõ thì giữ nguyên kết quả và lời báo của khung đầu. Bộ đọc phiếu không bị sửa.
-- Tệp "Xuất bộ kiểm tra" có ghi thêm cỡ khung hình camera (`cam`), số khung đã gộp (`shots`) và bản trình duyệt (`may`) để dò lỗi theo từng máy.
+- Tệp "Xuất bộ kiểm tra" có ghi thêm cỡ khung hình camera (`cam`), số khung đã gộp (`shots`), thời gian đọc (`ms`) và bản trình duyệt (`may`) để dò lỗi theo từng máy.
 
 ## Ứng dụng Android (DTMaker.apk)
 
