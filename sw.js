@@ -29,6 +29,7 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.endsWith('/version.json')) return;
   // Trang cài đặt và tệp APK luôn lấy thẳng từ mạng, không thay bằng trang chính.
   if (/\/(cai-dat\.html|tai\/[^/]*)$/.test(url.pathname)) return;
+  if (url.pathname.includes('/thu/')) return; // chỉ ở nhánh thử
   const nav = req.mode === 'navigate';
   // Trang chính luôn tra theo './' để mở được dù đường dẫn có thêm ?... hay #...
   const key = nav ? new URL('./', self.registration.scope).href : url.origin + url.pathname;

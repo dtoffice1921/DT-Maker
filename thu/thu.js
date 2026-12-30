@@ -77,13 +77,13 @@ async function run() {
   sheet = null; await sleep(1500); sheet = S[1].img; await until(() => /2 phiếu/.test(q('.tally').textContent), 'đổi phiếu tự chụp bài 2');
   let z = await db(); ok(z.sheets.length === 2 && z.exams[0].count === 2 && z.sheets[1].score.total === want(S[1].a), 'tự động: 2 bài, bài 2 ' + z.sheets[1].score.total); ok(!!q('.last .result'), 'tự động: thẻ bài vừa chấm như cũ');
   // 2. Sao chép
-  btn('‹').click(); await until(() => q('button.copy'), 'trang đầu'); await step('trang-dau');
+  sheet = null; await sleep(500); btn('‹').click(); await until(() => q('button.copy'), 'trang đầu'); await step('trang-dau');
   q('button.copy').click(); await until(() => q('.modal input'), 'hộp sao chép'); ok(q('.modal input').value === 'Cuối kì 1 Vật lí 12 - Phòng 2', 'tên gợi ý: ' + q('.modal input').value); await step('sao-chep');
   q('.modal input').value = 'cuối kì 1 vật lí 12 -  phòng 1'; await click('Sao chép', q('.modal')); ok(/Đã có bài tên này/.test(q('.modal .err').textContent), 'không cho trùng tên');
   q('.modal input').value = 'Cuối kì 1 Vật lí 12 - Phòng 2'; await click('Sao chép', q('.modal')); await until(() => q('.stage') && /Phòng 2/.test(q('.bar h2').textContent), 'mở bản sao');
   z = await db(); const c = z.exams[1], id2 = c.id; ok(c.count === 0 && !z.sheets.some((x) => x.examId === id2) && Object.keys(c.keys).length === 2 && !!c.map, 'bản sao: 2 mã đề, có tệp Đề gộp, chưa có bài chấm');
   // 3. Tắt tự động quét
-  q('.autosw input').click(); await sleep(200); sheet = S[0].img; await click('Mở camera'); await sleep(4000);
+  q('.autosw input').click(); await sleep(200); ok(!!btn('Mở camera'), 'camera phòng cũ không tự mở ở bản sao'); sheet = S[0].img; await click('Mở camera'); await sleep(4000);
   ok((await db()).sheets.length === 2 && /Bấm "Chụp ngay"/.test(q('.hint').textContent), 'tắt tự động: để yên 4 giây không tự chụp. ' + q('.hint').textContent); await step('tat-tu-dong');
   const g0 = gum; await click('Chụp ngay'); btn('Chụp ngay') && btn('Chụp ngay').click(); await seen(); ok(pts() === vi(want(S[0].a)), 'bài 1: ' + pts()); await step('soat-1');
   z = await db(); ok(z.sheets.filter((x) => x.examId === id2).length === 1 && z.exams[0].count === 2 && z.exams[1].pending, 'bấm hai lần liền chỉ lưu 1 bài, bài gốc không đổi');
@@ -117,4 +117,4 @@ async function run() {
   btn('Chấm').click(); await until(() => q('.stage'), 'chấm'); q('.autosw input').click(); await sleep(200); if (btn('Mở camera')) btn('Mở camera').click(); sheet = null; await sleep(1500); sheet = S[3].img; await until(() => q('.banner:not([hidden])'), 'bật lại tự động'); ok(!q('.soat'), 'bật lại: tự chụp, không mở màn hình soát');
   log(bad ? `XONG, ${bad} chỗ SAI` : 'XONG, ĐẠT HẾT');
 }
-run().catch((e) => { if (e instanceof Stop) log('DỪNG để xem'); else { log('SAI  ' + e.message + ' ' + (e.stack || '').split('\n')[1]); log('màn hình: ' + (d && d.body.innerText.slice(0, 600))); } });
+const go = document.createElement('button'); go.textContent = 'Bắt đầu thử'; logEl.append(go); go.onclick = () => { go.remove(); run().catch((e) => { if (e instanceof Stop) log('DỪNG để xem'); else { log('SAI  ' + e.message + ' ' + (e.stack || '').split('\n')[1]); log('màn hình: ' + (d && d.body.innerText.slice(0, 600))); } }); };
