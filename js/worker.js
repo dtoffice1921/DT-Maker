@@ -4,6 +4,7 @@ import { smooth, average } from './chupthem.js';
 
 self.onmessage = (e) => {
   const m = e.data;
+  if (m.type === 'ping') { self.postMessage({ id: m.id, type: 'ping' }); return; } // báo đã nạp xong
   try {
     const form = formById(m.form);
     // 'merge': đọc ảnh gộp từ nhiều lần chụp cùng một phiếu; loc: số lượt lọc nhiễu trước khi đọc (mặc định không lọc).

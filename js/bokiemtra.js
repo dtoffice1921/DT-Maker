@@ -46,7 +46,7 @@ export async function buildTestSetPdf(e, list, opt = {}) {
       stt: i + 1, trang: info ? pageIds.length + 1 : null, time: x.time,
       made: x.made, readMade: x.readMade, sbd: x.sbd, readSbd: x.readSbd,
       read: x.read, answers: x.answers, p3cols: x.p3cols, flags: x.flags,
-      reviewed: !!x.reviewed, status: x.status, score: x.score, sharp: x.sharp, cam: x.cam, shots: x.shots,
+      reviewed: !!x.reviewed, status: x.status, score: x.score, sharp: x.sharp, cam: x.cam, shots: x.shots, ms: x.ms,
       img: info ? { w: info.w, h: info.h, type: src.type || 'image/jpeg', bytes: bytes.length } : null,
     });
     if (!info) continue;

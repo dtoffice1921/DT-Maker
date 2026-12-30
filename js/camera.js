@@ -18,7 +18,7 @@ export class SheetCamera {
     this.once = false;     // không tự động quét, nhưng tự chụp đúng một bài kế tiếp rồi thôi
     this.fresh = true;     // từ lúc chờ bài kế tiếp (hay từ lần thấy tờ cũ gần nhất) phiếu có rời khung chưa
     this.sameAt = 0;       // lần gần nhất đọc ra đúng tờ vừa chấm còn nằm đó
-    this.history = [];
+    this.history = [];     // các lần thấy phiếu gần nhất: { c: 4 góc, t: lúc thấy, print: dấu vân }
     this.armed = true; // chỉ chụp lại sau khi phiếu cũ đã rời khung
     this.lostSince = 0;
     this.pauseUntil = 0;
@@ -104,19 +104,22 @@ export class SheetCamera {
       const c = r.found.corners;
       this.seen = { corners: c.map(([x, y]) => [x / w, y / h]), print: r.print, t: Date.now() };
       if (!this.auto && !this.once) { this.history = []; this.onHint('Đã thấy đủ 4 góc. Bấm "Chụp ngay"'); await sleep(60); continue; }
+      const once = this.once;
+      if (once) this.note(c, r.print);
       if (!this.armed) {
         // Rút phiếu khỏi chồng thì phiếu bên dưới hiện ra ngay chỗ cũ: nhận ra phiếu mới nhờ dấu vân
         // (vết tô, họ tên) khác phiếu vừa chấm, không cần đưa phiếu ra khỏi khung.
         // Đang chờ bài kế tiếp mà tờ cũ còn đó: hai bài cắt phách nhìn rất giống nhau nên cứ 2 giây đọc lại một lần cho chắc.
         if (this.once && Date.now() - this.sameAt > 2000) this.newFrames = 2;
-        else if (this.form.printDiff(r.print, this.lastPrint) > 0.035) this.newFrames++; else this.newFrames = 0;
-        if (this.newFrames >= 2) { this.armed = true; this.newFrames = 0; this.history = []; }
+        else if (this.form.printDiff(r.print, this.lastPrint) > OTHER) {
+          // Chờ bài kế tiếp: các lần đã thấy tờ mới được tính luôn vào lúc xét đứng yên, không đếm lại từ đầu.
+          if (++this.newFrames === 1 && once) this.history = this.history.slice(-1);
+        } else this.newFrames = 0;
+        if (this.newFrames >= 2) { this.armed = true; this.newFrames = 0; if (!once) this.history = []; }
         else { this.onHint(this.once ? SAME : 'Đã chấm phiếu này. Lấy phiếu ra, đặt phiếu tiếp theo vào'); continue; }
       }
-      this.history.push(c);
-      if (this.history.length > 3) this.history.shift();
-      const stable = this.history.length === 3 && this.history.every((p) => moved(p, c) < 0.015 * Math.max(w, h));
-      if (!stable) { if (!this.sameAt || this.fresh) this.onHint('Giữ yên điện thoại…'); continue; }
+      if (!once) this.note(c, r.print);
+      if (!this.steady(0.015 * Math.max(w, h), once)) { if (!this.sameAt || this.fresh) this.onHint('Giữ yên điện thoại…'); continue; }
       this.history = [];
       const print = r.print;
       const ok = await this.capture(this.seen.corners);
@@ -134,6 +137,21 @@ export class SheetCamera {
       // Lỗi thì vẫn chờ để tự chụp lại phiếu đó sau khi thầy đọc thông báo; chấm xong thì chờ phiếu mới.
       if (ok !== 'error') { this.once = false; this.done(print); }
     }
+  }
+
+  note(c, print) { this.history.push({ c, t: Date.now(), print }); if (this.history.length > (this.once ? 5 : 3)) this.history.shift(); }
+
+  // Phiếu đã nằm yên chưa. Tự động quét: 3 lần thấy liền nhau 4 góc không xê dịch.
+  // Chờ bài kế tiếp: máy chậm mỗi lần dò mất cả nửa giây, nên 2 lần thấy cách nhau đủ lâu cũng được; đổi lại hai lần
+  // cuối phải giống nhau cả vết tô, để không chụp lúc tay còn đang rút ra khỏi phiếu.
+  steady(tol, once) {
+    const l = this.history, z = l[l.length - 1];
+    if (!once) return l.length === 3 && l.every((p) => moved(p.c, z.c) < tol);
+    const near = l.slice(-3).filter((p) => moved(p.c, z.c) < tol);
+    if (near.length < Math.min(3, l.length) || l.length < 2) return false;
+    const still = this.form.printDiff(l[l.length - 2].print, z.print) < STILL;
+    if (l.length === 5 && l.every((p) => moved(p.c, z.c) < tol)) return true; // đèn nhấp nháy, vết tô nhìn mỗi lúc một khác: không chờ mãi
+    return still && (l.length >= 3 || z.t - near[0].t >= STEADY_MS);
   }
 
   // Đã chấm (hay đã biết là trùng) phiếu đang trong khung: chờ phiếu mới.
@@ -177,11 +195,9 @@ export class SheetCamera {
         cam: `${vw}x${vh}`,
         // Tự chụp bài kế tiếp: trang so với tờ vừa chấm. strict: tờ đó chưa hề rời khung.
         next: this.once && !manual ? { strict: !this.fresh } : null,
-        // Chụp thêm một khung của cùng phiếu, khi khung đầu còn chỗ nghi ngờ.
-        more: () => {
-          this.onHint('Ảnh chưa rõ, đang chụp thêm… giữ yên');
-          return this.running && this.video.videoWidth === vw ? this.grayOf(this.full, w, h) : null;
-        },
+        // Chụp thêm một khung của cùng phiếu, phòng khi khung đầu còn chỗ nghi ngờ (xem js/dockhung.js).
+        more: () => (this.running && this.video.videoWidth === vw ? this.grayOf(this.full, w, h) : null),
+        slow: () => this.onHint('Ảnh chưa rõ, đang đọc kĩ hơn… giữ yên'),
       });
     } finally {
       this.busy = false;
@@ -212,6 +228,9 @@ function moved(a, b) {
   for (let i = 0; i < 4; i++) m = Math.max(m, Math.hypot(a[i][0] - b[i][0], a[i][1] - b[i][1]));
   return m;
 }
+const OTHER = 0.035;    // hai lần thấy khác nhau từ mức này là phiếu khác
+const STILL = 0.02;     // dưới mức này là phiếu nằm yên, không có tay che thay đổi (đo: cùng tờ gần 0, khác tờ từ 0,05)
+const STEADY_MS = 450;  // máy chậm: hai lần thấy cách nhau chừng này là đủ
 const SAME = 'Đây là bài vừa chấm. Đặt bài tiếp theo vào. Nếu là bài khác thì bấm "Chụp ngay"';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
