@@ -126,7 +126,7 @@ async function runKe() {
   const still = async (ms, s, k) => { const n0 = await N(); const hs = new Set(); for (let t = Date.now(); Date.now() - t < ms;) { hs.add(hint()); if (q('.soat') || q('.modal') || !q('.banner').hidden) break; await sleep(100); } ok(!q('.soat') && !q('.modal') && q('.banner').hidden && await N() === n0 && (!k || k.test(hint())), `${s}. Dòng báo: ${[...hs].join(' | ')}`); };
   await load(`#/exam/${id}/cham`); await until(() => q('.stage'), 'thẻ Chấm');
   sheet = S[0].img; await click('Mở camera'); await still(3500, 'bài đầu: chưa bấm thì không tự chụp', /Bấm "Chụp ngay"/);
-  await click('Chụp ngay'); await auto(0, 'bài 1');
+  await click('Chụp ngay'); await auto(0, 'bài 1 bấm tay');
   // tờ cũ còn đó, thầy đã ghi điểm lên
   cover = (g) => { g.fillStyle = '#c1121f'; g.font = 'bold 90px serif'; g.fillText('8,75', 900, 160); }; await sleep(300); await next();
   await still(7000, 'tờ cũ còn trong khung, có ghi điểm: không chụp lại', /vừa chấm/); await step('to-cu');

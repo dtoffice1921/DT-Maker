@@ -838,7 +838,7 @@ function gradeTab(e, body) {
     await openCam();
   } }, 'Mở camera');
   // Mở lại bài vừa chấm: thôi chờ bài kế tiếp; lỡ máy đang chụp dở một bài thì để bài đó hiện ra.
-  const reopen = async () => {
+  const openLast = async () => {
     if (ui.shot) return;
     if (camera) { camera.once = false; await camera.idle(); }
     if (!reviewing) ui.review(ui.lastId);
@@ -899,7 +899,7 @@ function gradeTab(e, body) {
       box.remove();
       setReviewing(false);
       paintMode();
-      if (!ui.retake) ui.last.replaceChildren(...(ui.lastId ? [h('button', { class: 'link', onclick: reopen }, 'Mở lại bài vừa chấm')] : []));
+      if (!ui.retake) ui.last.replaceChildren(...(ui.lastId ? [h('button', { class: 'link', onclick: openLast }, 'Mở lại bài vừa chấm')] : []));
       if (camera && camera.alive()) { camera.seen = null; if (ui.once) camera.waitNext(); else camera.once = false; camera.hold = false; } else if (reopen || camera) { stopCamera(); await openCam(); }
     };
     rv.next = async () => { ui.lastId = id; e.pending = null; if (!fromFile) setNext(id); await exams.put(e); await shut(!fromFile); };
