@@ -13,6 +13,11 @@ Mọi thứ chạy trên máy: ảnh phiếu, bài làm và điểm chỉ lưu t
 - **Tự nhập mã đề và đáp án (không cần tệp hay QR):** ở thẻ Đáp án bấm **Tự nhập mã đề** (hoặc **+ Thêm mã đề**), gõ mã đề 3–4 chữ số rồi chạm từng ô để nhập đáp án, hoặc bấm **Gõ nhanh cả phần** để gõ cả phần một lần (Phần I: `BBDCA…`, câu nhiều đáp án ghi `[AB]`; Phần II: `ĐĐSS SĐSĐ …`; Phần III: `12 2,5 -3 …`; dấu `-` là câu để trống). Số câu mỗi phần theo thẻ Cấu hình. Có **Đổi mã** và **Xoá mã** cho từng mã đề; đổi hay xoá thì các bài đã chấm của mã đó được chấm lại. Đáp án lưu cùng một dạng cho mọi loại phiếu.
 - Xuất đáp án ra tệp Excel cùng dạng tệp nhập vào (thẻ Đáp án, nút Xuất đáp án)
 - **Chấm bằng camera:** đưa phiếu vào khung, máy tự chụp khi thấy đủ 4 dấu góc và phiếu đứng yên. Cũng chấm được từ ảnh có sẵn.
+- **Tắt Tự động quét (chấm từng bài rồi ghi điểm ngay):** ở thẻ Chấm, gạt tắt **Tự động quét**. Máy không tự chụp nữa; mỗi lần bấm **Chụp ngay** là một bài, chấm xong mở ngay bài đó: số thứ tự bài, tên bài kiểm tra, điểm to ở đầu màn hình, câu cần xem lại, ảnh phiếu đã khoanh. Sửa câu máy đọc sai thì điểm đổi theo. Ghi điểm xong bấm **Chụp bài tiếp theo** (coi như đã xác nhận các chỗ cần xem lại); ảnh hỏng thì bấm **Chụp lại**, bài chụp lại thay đúng bài đó.
+  - Lựa chọn nhớ theo từng bài kiểm tra (`e.manual`), bản sao cũng mang theo. Đang soát mà khoá máy hay thoát ra thì mở lại vẫn đúng bài đang soát (`e.pending`).
+  - Bài giống hệt bài đã chấm, hoặc trùng SBD và mã đề, thì máy hỏi là bài cũ hay bài khác, không tự bỏ qua hay ghi đè (bài cắt phách thường không có SBD).
+  - Chọn nhiều ảnh có sẵn cùng lúc thì vẫn chấm liền một lượt như cũ; chọn một ảnh thì mở bài đó để soát.
+- **Sao chép bài kiểm tra (chấm theo từng phòng thi):** ở trang đầu, bấm **Sao chép** cạnh bài kiểm tra. Bản sao có đủ cấu hình, đáp án và tệp Đề gộp, chưa có bài chấm nào, và đứng riêng hẳn với bài gốc. Máy gợi ý tên theo số phòng kế tiếp và không cho trùng tên (`js/saochep.js`).
 - **Câu chưa chắc thì hỏi lại, không tự cho 0 điểm:**
   - ô tô nhạt, tô lệch, tẩy chưa sạch, tô nhiều ô;
   - mã đề đọc không đủ hoặc không có trong đáp án;

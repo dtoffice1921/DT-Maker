@@ -254,6 +254,7 @@ async function copyDialog(e) {
       const src = await exams.get(e.id);
       const c = copyExam(src, name, uid());
       await exams.put(c);
+      dropKept(); // camera của phòng vừa chấm không tự mở lại ở phòng mới khi bài cuối còn nằm trong khung
       close();
       toast(`Đã tạo "${name}"`, 3000);
       location.hash = `#/exam/${c.id}/cham`;
