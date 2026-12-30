@@ -2,7 +2,7 @@
 import { formById } from './phieu/index.js';
 
 export class SheetCamera {
-  constructor(video, overlay, worker, { form, onCapture, onHint }) {
+  constructor(video, overlay, worker, { form, auto = true, onCapture, onHint }) {
     this.form = formById(form);
     this.video = video;
     this.overlay = overlay;
@@ -13,6 +13,8 @@ export class SheetCamera {
     this.full = document.createElement('canvas');
     this.running = false;
     this.busy = false;
+    this.auto = auto;      // false: không tự chụp, chỉ chụp khi thầy bấm "Chụp ngay"
+    this.hold = false;     // đang xem bài vừa chấm: giữ camera mở nhưng không tìm phiếu
     this.history = [];
     this.armed = true; // chỉ chụp lại sau khi phiếu cũ đã rời khung
     this.lostSince = 0;
@@ -77,26 +79,28 @@ export class SheetCamera {
   async loop() {
     while (this.running) {
       const vw = this.video.videoWidth, vh = this.video.videoHeight;
-      if (!vw || this.busy || Date.now() < this.pauseUntil) { await sleep(120); continue; }
+      if (!vw || this.busy || this.hold || Date.now() < this.pauseUntil) { await sleep(120); continue; }
       const s = 640 / Math.max(vw, vh);
       const w = Math.round(vw * s), h = Math.round(vh * s);
       const data = this.grayOf(this.small, w, h);
       const r = await this.ask({ type: 'detect', form: this.form.id, w, h, data }, [data.buffer]);
       if (!this.running) break;
-      if (this.busy || Date.now() < this.pauseUntil) continue;
+      if (this.busy || this.hold || Date.now() < this.pauseUntil) continue;
       this.draw(r.found ? r.found.corners : null, w, h);
       if (!r.found) {
         this.history = [];
         // Phiếu rời khung (hay bị tay che khi rút phiếu) chừng nửa giây là coi như sẽ có phiếu mới.
         if (++this.lostFrames >= 3) this.armed = true;
         this.newFrames = 0;
-        this.onHint(this.armed ? 'Đưa cả phiếu vào khung, thấy đủ 4 ô vuông đen ở góc' : 'Đã chấm phiếu này. Lấy phiếu ra, đặt phiếu tiếp theo vào');
+        if (!this.auto && this.lostFrames >= 3) this.seen = null; // không dùng 4 góc của phiếu vừa lấy ra cho phiếu sau
+        this.onHint(this.armed || !this.auto ? 'Đưa cả phiếu vào khung, thấy đủ 4 ô vuông đen ở góc' : 'Đã chấm phiếu này. Lấy phiếu ra, đặt phiếu tiếp theo vào');
         await sleep(60);
         continue;
       }
       this.lostFrames = 0;
       const c = r.found.corners;
       this.seen = { corners: c.map(([x, y]) => [x / w, y / h]), print: r.print, t: Date.now() };
+      if (!this.auto) { this.history = []; this.onHint('Đã thấy đủ 4 góc. Bấm "Chụp ngay"'); await sleep(60); continue; }
       if (!this.armed) {
         // Rút phiếu khỏi chồng thì phiếu bên dưới hiện ra ngay chỗ cũ: nhận ra phiếu mới nhờ dấu vân
         // (vết tô, họ tên) khác phiếu vừa chấm, không cần đưa phiếu ra khỏi khung.
@@ -132,6 +136,11 @@ export class SheetCamera {
     if (ok !== 'error') this.done(recent && recent.print);
     return ok;
   }
+
+  setAuto(on) { this.auto = on; this.history = []; }
+
+  // Camera còn chạy thật không (iPhone có thể tự ngắt khi có cuộc gọi, khoá máy).
+  alive() { return this.running && !!this.stream && this.stream.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted) && !this.video.paused; }
 
   // Tạm dừng tự chụp (để thầy kịp đọc kết quả).
   pause(ms) { this.pauseUntil = Date.now() + ms; this.history = []; }
@@ -171,7 +180,7 @@ export class SheetCamera {
     const sc = Math.min(rect.width / w, rect.height / h);
     const ox = (rect.width - w * sc) / 2, oy = (rect.height - h * sc) / 2;
     g.lineWidth = 4;
-    g.strokeStyle = this.armed ? '#22c55e' : '#94a3b8';
+    g.strokeStyle = this.armed || !this.auto ? '#22c55e' : '#94a3b8';
     g.beginPath();
     corners.forEach(([x, y], i) => (i ? g.lineTo : g.moveTo).call(g, ox + x * sc, oy + y * sc));
     g.closePath();

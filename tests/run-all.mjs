@@ -4,6 +4,7 @@ await import('./keys.test.mjs');
 await import('./scoring.test.mjs');
 await import('./phantich.test.mjs');
 await import('./chupthem.test.mjs');
+await import('./saochep.test.mjs');
 await import('./version.test.mjs');
 await import('./bend.test.mjs');
 await import('./khoa-phieu.test.mjs');
