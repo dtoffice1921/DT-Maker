@@ -40,6 +40,7 @@ export const exams = {
     const ids = await sheets.ids(id);
     await tx('sheets', 'readwrite', (s) => { for (const k of ids) s.delete(k); });
     await tx('exams', 'readwrite', (s) => { s.delete(id); });
+    heads.delete(id);
   },
 };
 
@@ -61,7 +62,22 @@ async function imgBytes(x) {
   return null;
 }
 
+// Tóm tắt các bài đã chấm (không kèm ảnh và vùng ảnh từng câu), nhớ sẵn trong bộ nhớ. Chấm từng bài thì mỗi lần chụp
+// đều phải dò trùng; nạp lại mọi bài kèm ảnh cho việc đó thì càng chấm nhiều càng chậm.
+const heads = new Map(); // mã bài kiểm tra -> Map(mã phiếu -> bản tóm tắt)
+const headOf = ({ img, imgType, regions, ...rest }) => rest;
+
 export const sheets = {
+  heads: async (examId) => {
+    if (!heads.has(examId)) heads.set(examId, new Map());
+    const m = heads.get(examId), ids = await sheets.ids(examId), miss = ids.filter((id) => !m.has(id));
+    for (let i = 0; i < miss.length; i += 8) {
+      for (const x of await Promise.all(miss.slice(i, i + 8).map(rawGet))) if (x && !m.has(x.id)) m.set(x.id, headOf(x));
+    }
+    const live = new Set(ids);
+    for (const id of m.keys()) if (!live.has(id)) m.delete(id);
+    return ids.map((id) => m.get(id)).filter(Boolean).sort((x, y) => x.time - y.time);
+  },
   byExam: (examId) => tx('sheets', 'readonly', (s) => s.index('exam').getAll(examId)).then((a) => a.map(fromDb).sort((x, y) => x.time - y.time)),
   ids: (examId) => tx('sheets', 'readonly', (s) => s.index('exam').getAllKeys(examId)),
   get: (id) => rawGet(id).then(fromDb),
@@ -76,6 +92,8 @@ export const sheets = {
       rec.img = (o && o.img) || null;
     }
     await tx('sheets', 'readwrite', (s) => { s.put(rec); });
+    const m = heads.get(x.examId);
+    if (m) m.set(x.id, structuredClone(headOf(rec)));
     // Bản trong bộ nhớ cũng dùng ảnh mới, không còn trỏ vào tệp cũ của kho.
     x.img = buf ? new Blob([buf], { type }) : (rec.img ? fromDb({ ...rec }).img : null);
     x.imgType = type;

@@ -9,7 +9,8 @@ import { SheetCamera, dropKept, hasKept } from './camera.js';
 import { FORMS, formOf, DEFAULT_FORM } from './phieu/index.js';
 import { exportTestSet, exportMarked } from './bokiemtra.js';
 import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
-import { sameSheet, doubts, noise, NOISY, keepP3Flags } from './chupthem.js';
+import { Readers, extraReaders } from './luongdoc.js';
+import { readFrame as readShot } from './dockhung.js';
 import { readExamFiles, checkMap, showNodes, MAP_V } from './dethi.js';
 import { nextName, sameName, copyExam } from './saochep.js';
 import { samePaper, compareSheets } from './tobai.js';
@@ -19,15 +20,10 @@ const $ = (sel, el = document) => el.querySelector(sel);
 const root = $('#app');
 const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
 worker.addEventListener('error', (ev) => toast('Không nạp được bộ đọc phiếu: ' + (ev.message || 'trình duyệt quá cũ'), 6000));
-let seq = 0;
-function ask(msg, transfer) {
-  return new Promise((res) => {
-    const id = ++seq + 1e6;
-    const h = (e) => { if (e.data.id === id) { worker.removeEventListener('message', h); res(e.data); } };
-    worker.addEventListener('message', h);
-    worker.postMessage({ ...msg, id }, transfer);
-  });
-}
+const readers = new Readers(worker, () => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }),
+  extraReaders(navigator.hardwareConcurrency || 2, navigator.deviceMemory));
+const ask = (msg, transfer) => readers.ask(msg, transfer);
+const camMemo = {}; // camera của máy này có nhiễu không (xem js/dockhung.js)
 
 function h(tag, attrs = {}, ...kids) {
   const el = document.createElement(tag);
@@ -817,7 +813,8 @@ function gradeTab(e, body) {
     ui.mode = 'camera';
   } });
   const openCam = async () => {
-    camera = new SheetCamera(video, overlay, worker, {
+    readers.warm();
+    camera = new SheetCamera(video, overlay, ask, {
       form: formOf(e).id,
       auto: !e.manual,
       onHint: (t) => { hint.textContent = t; },
@@ -887,13 +884,13 @@ function gradeTab(e, body) {
 
   // Mở bài vừa chụp trên cả màn hình: soát, sửa, ghi điểm, rồi mới chụp bài tiếp theo. Camera vẫn giữ mở ở dưới
   // để iPhone không hỏi quyền lại. e.pending nhớ bài đang soát, nên khoá máy hay thoát ra mở lại vẫn thấy bài đó.
-  ui.review = async (id, fromFile = false) => {
+  ui.review = async (id, fromFile = false, shot = null) => {
     setNext(null);
     if (!document.contains(body) || reviewing) return; // thầy đã sang thẻ khác: e.pending còn đó, quay lại sẽ mở
-    if (camera) camera.hold = true;
+    if (camera) camera.rest(!fromFile);
     setReviewing(true);
     const box = h('div', { class: 'soat' });
-    const rv = { e, fromFile };
+    const rv = { e, fromFile, shot };
     const shut = async (reopen) => {
       if (rv.dispose) rv.dispose();
       box.remove();
@@ -911,6 +908,8 @@ function gradeTab(e, body) {
   };
   // Vừa chuyển thẻ khi camera đang mở: mở lại luôn bằng camera đang giữ, không hỏi quyền.
   if (hasKept()) setTimeout(openCam);
+  // Nạp sẵn bản tóm tắt các bài đã chấm, để lần chụp đầu tiên không phải chờ.
+  setTimeout(() => { if (document.contains(body)) sheets.heads(e.id).catch(() => {}); }, 400);
   put(body,
     nk ? null : h('div', { class: 'warn' }, 'Chưa có đáp án. Vẫn chấm được, nhưng điểm sẽ tính khi thầy nhập đáp án ở thẻ Đáp án.'),
     stage,
@@ -973,61 +972,24 @@ const TIPS = {
   markers: 'Vuốt phẳng phiếu, chụp thẳng và đủ sáng, không để bóng che phiếu.',
 };
 
-// Đọc một khung hình. Khung từ camera (có frame.more) còn chỗ cần xem lại thì xem vì sao:
-//  - ảnh rõ: giữ nguyên kết quả và lời báo, vì chỗ nghi ngờ nằm ở bài làm (tô nhạt, tẩy, gạch bỏ);
-//  - ảnh mờ (camera chưa kịp lấy nét): chụp lại vài lần, lấy khung nét nhất;
-//  - ảnh nhiễu hạt, camera quá thấp, hoặc thử mãi chưa đọc được: chụp thêm rồi gộp (xem js/chupthem.js).
-// isOld: nhận ra tờ vừa chấm còn nằm trong khung (chỉ khi chờ bài kế tiếp) thì thôi, không chụp thêm.
-async function readFrame(e, frame, isOld = null) {
-  const base = { type: 'process', form: formOf(e).id, w: frame.w, h: frame.h, corners: frame.corners || null };
-  const open = (r) => activeFlags(r, e.settings).length;
-  const first = frame.more ? frame.data.slice() : null;
-  const r = await ask({ ...base, data: frame.data }, [frame.data.buffer]);
-  if (isOld && r.ok && isOld(r)) return { ...r, old: true };
-  if (!first || (r.ok ? !open(r) : !frame.final)) return r;
-  const wait = () => new Promise((res) => setTimeout(res, 250)); // giãn ra một chút cho camera kịp lấy nét
-  if (r.ok && Math.min(frame.w, frame.h) >= 700 && noise(r.rect) < NOISY) {
-    const blurry = (x) => x.flags.some((f) => f.part === 'photo');
-    let best = r;
-    for (let k = 0; k < 3 && blurry(best); k++) {
-      await wait();
-      const d = frame.more();
-      if (!d) break;
-      const x = await ask({ ...base, data: d }, [d.buffer]);
-      if (x.ok && x.made === r.made && x.sharp > best.sharp) best = x;
-    }
-    return best;
-  }
-  const shots = [first];
-  for (let k = 0; k < 3; k++) {
-    await wait();
-    const d = frame.more();
-    if (!d) break;
-    shots.push(d);
-  }
-  const t0 = Date.now(), reads = [];
-  for (const data of shots) {
-    if (reads.length >= 2 && Date.now() - t0 > 6000) break; // máy chậm: đủ 2 khung thì thôi, không bắt thầy chờ
-    reads.push(await ask({ ...base, data, loc: 4 }, [data.buffer]));
-  }
-  const n = counts(e.settings), same = sameSheet(reads, n);
-  if (same.length < 2) return r.ok || !same.length || open(same[0]) ? r : same[0];
-  const m = await ask({ type: 'merge', form: base.form, rects: same.map((x) => x.rect) });
-  if (!m.ok) return r;
-  if (r.ok && r.made !== m.made && !/[-*]/.test(r.made)) return r;
-  const key = (e.keys || {})[m.made];
-  m.flags.push(...doubts(m, same, n), ...(r.ok ? keepP3Flags(m, r, key ? score(m.answers, key, e.settings).detail.p3 : []) : []));
-  m.shots = same.length;
-  return r.ok && open(m) > open(r) ? r : m;
+// Đọc một khung hình (cách đọc, chụp thêm và gộp khung: js/dockhung.js).
+function readFrame(e, frame, isOld = null) {
+  return readShot(readers, frame, {
+    form: formOf(e).id, n: counts(e.settings), isOld, memo: camMemo,
+    open: (r) => activeFlags(r, e.settings).length,
+    p3Right: (m) => { const key = (e.keys || {})[m.made]; return key ? score(m.answers, key, e.settings).detail.p3 : []; },
+  });
 }
 
 async function handleFrame(e, frame, ui, label) {
   // Tự chụp bài kế tiếp: tờ vừa chấm còn nằm trong khung thì bỏ qua, chờ tờ khác.
   const n = counts(e.settings), strict = !!(frame.next && frame.next.strict);
-  const last = frame.next && ui.lastId ? await sheets.get(ui.lastId).catch(() => null) : null;
+  const last = frame.next && ui.lastId ? (await sheets.heads(e.id).catch(() => [])).find((o) => o.id === ui.lastId) : null;
   const was = last && { made: last.readMade, sbd: last.readSbd, answers: last.read, flags: last.flags };
   const isOld = was && ((r) => samePaper(was, r, n, strict));
+  const t0 = Date.now();
   const r = await readFrame(e, frame, isOld);
+  const t1 = Date.now();
   if (frame.next && (!camera || !camera.once || reviewing)) return 'same'; // thầy vừa bấm việc khác: bỏ lần tự chụp này
   if (isOld && r.ok) {
     if (isOld(r)) { ui.maybe = null; return 'same'; }
@@ -1044,19 +1006,21 @@ async function handleFrame(e, frame, ui, label) {
     showBanner(ui, 'err', 'Chưa đọc được phiếu', [r.error + '.', TIPS[r.code] || 'Thầy chụp lại phiếu này.'], [], 5000);
     return 'error';
   }
-  const img = await grayToJpeg(r.rect);
+  const pic = grayCanvas(r.rect);
+  const img = await pic.convertToBlob({ type: 'image/jpeg', quality: 0.75 });
   const x = {
     id: uid(), examId: e.id, time: Date.now(), label: label || '',
     sbd: r.sbd, made: r.made, answers: r.answers, read: structuredClone(r.answers), readMade: r.made, readSbd: r.sbd,
     p3cols: r.p3cols,
     flags: r.flags, regions: r.regions, sharp: r.sharp, img, reviewed: false,
     cam: frame.cam || '', shots: r.shots || 1, // cỡ khung hình camera và số khung đã gộp, để dò lỗi theo từng máy
+    ms: { doc: t1 - t0, nen: Date.now() - t1, luong: readers.lanes }, // thời gian đọc phiếu, nén ảnh (mili giây) và số luồng đọc
   };
   applyScore(x, e);
-  if (e.manual && (ui.mode !== 'file' || ui.single)) return saveOne(e, x, ui);
+  if (e.manual && (ui.mode !== 'file' || ui.single)) return saveOne(e, x, ui, { x, bmp: pic, rect: r.rect });
 
   // Cùng SBD và cùng mã đề đã có trong bài này: không lưu thêm, hỏi thầy.
-  let known = !/[-*]/.test(x.sbd) ? (await sheets.byExam(e.id)).find((o) => o.sbd === x.sbd && o.made === x.made) : null;
+  let known = !/[-*]/.test(x.sbd) ? (await sheets.heads(e.id)).find((o) => o.sbd === x.sbd && o.made === x.made) : null;
   // Học sinh không tô SBD: phiếu vừa chấm xong mà mọi câu trả lời và mã đề y hệt thì là chụp lại cùng phiếu.
   if (!known && ui.lastSaved && Date.now() - ui.lastSaved.time < 180000 && ui.lastSaved.made === x.made
     && JSON.stringify(ui.lastSaved.read) === JSON.stringify(x.read)) known = await sheets.get(ui.lastSaved.id).catch(() => null);
@@ -1095,8 +1059,9 @@ async function handleFrame(e, frame, ui, label) {
 
 // Tắt tự động quét: lưu bài vừa chụp rồi mở ngay bài đó. Bài thi cắt phách thường không có SBD, và hai em có thể tô
 // trùng SBD, nên khi nghi trùng thì để thầy quyết, không tự bỏ qua và không ghi đè bài khác.
-async function saveOne(e, x, ui) {
-  const list = await sheets.byExam(e.id);
+// shot: bài vừa đọc còn trong bộ nhớ, để mở ra ngay không phải nạp lại từ kho.
+async function saveOne(e, x, ui, shot) {
+  const list = await sheets.heads(e.id);
   const old = ui.retake ? list.find((o) => o.id === ui.retake.id) : null;
   const read = JSON.stringify(x.read);
   const k = list.findIndex((o) => o !== old && o.readMade === x.made
@@ -1114,7 +1079,8 @@ async function saveOne(e, x, ui) {
   e.pending = x.id;
   await exams.put(e);
   if (k < 0) sound.play(x.status === 'ok' ? 'ok' : 'warn');
-  await ui.review(x.id, ui.mode === 'file');
+  await ui.review(x.id, ui.mode === 'file', { ...shot, idx: old ? list.indexOf(old) : list.length });
+  if (camera) readers.train({ type: 'process', form: formOf(e).id, w: shot.rect.w, h: shot.rect.h, data: shot.rect.data });
   return 'ok';
 }
 
@@ -1134,13 +1100,14 @@ function askSame(ui, known, no, x, newNo) {
   });
 }
 
-function grayToJpeg({ w, h: hh, data }) {
+// Ảnh phiếu đã nắn (xám) thành canvas: nén để lưu, và vẽ thẳng lên màn hình soát.
+function grayCanvas({ w, h: hh, data }) {
   const c = new OffscreenCanvas(w, hh);
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
   const id = g.createImageData(w, hh);
   for (let i = 0, j = 0; i < data.length; i++, j += 4) { id.data[j] = id.data[j + 1] = id.data[j + 2] = data[i]; id.data[j + 3] = 255; }
   g.putImageData(id, 0, 0);
-  return c.convertToBlob({ type: 'image/jpeg', quality: 0.75 });
+  return c;
 }
 
 // Tính điểm và trạng thái của một phiếu.
@@ -1155,9 +1122,11 @@ function applyScore(x, e) {
 }
 
 // Vị trí các ô trên ảnh phiếu đã lưu. Đo lại các dấu phụ trên ảnh để vòng khoanh khớp ô cả khi giấy cong.
-function sheetPositions(e, bmp, n) {
+// rect: ảnh xám còn trong bộ nhớ (bài vừa chụp) thì đo thẳng trên đó.
+function sheetPositions(e, bmp, n, rect = null) {
   let corr = null;
   try {
+    if (rect) return formOf(e).bubbleCenters(rect.w, rect.h, n, formOf(e).sheetCorrection(rect));
     const c = new OffscreenCanvas(bmp.width, bmp.height), g = c.getContext('2d');
     g.drawImage(bmp, 0, 0);
     const d = g.getImageData(0, 0, bmp.width, bmp.height).data, gray = new Uint8Array(bmp.width * bmp.height);
@@ -1524,19 +1493,20 @@ function studentBlock(e, S) {
 
 // rv: đang soát bài vừa chụp (tắt tự động quét), xem ui.review ở thẻ Chấm.
 async function sheetPage(id, app, mount = () => true, rv = null) {
-  const x = await sheets.get(id);
+  const shot = rv && rv.shot;
+  const x = shot ? shot.x : await sheets.get(id);
   if (!x) { mount(); location.hash = '#/'; return; }
   const e = rv ? rv.e : await exams.get(x.examId);
-  let bmp = null;
-  try { if (x.img) bmp = await createImageBitmap(x.img); } catch {}
+  let bmp = shot ? shot.bmp : null;
+  if (!shot) try { if (x.img) bmp = await createImageBitmap(x.img); } catch {}
   const s = e.settings;
   const n = counts(s);
   const PART = { p1: 'Phần 1', p2: 'Phần 2', p3: 'Phần 3' };
   const LT = ['a', 'b', 'c', 'd'];
 
   // Các phiếu của cả lớp (cùng thứ tự như thẻ Kết quả), để vuốt qua lại giữa các em.
-  const ids = (await sheets.byExam(e.id).catch(() => [])).map((y) => y.id);
-  const idx = ids.indexOf(x.id);
+  const ids = shot ? [] : (await (rv ? sheets.heads(e.id) : sheets.byExam(e.id)).catch(() => [])).map((y) => y.id);
+  const idx = shot ? shot.idx : ids.indexOf(x.id);
   if (mount.peek && !mount.peek()) { if (bmp && bmp.close) bmp.close(); return; } // thầy đã sang em khác trong lúc đang tải
   const view = { zoom: 1, sx: 0, sy: 0 }; // độ phóng ảnh cả phiếu, giữ nguyên khi sang em khác
   if (!rv) try { Object.assign(view, JSON.parse(sess.get('dtm-sheet-view') || '{}')); } catch {}
@@ -1719,7 +1689,7 @@ async function sheetPage(id, app, mount = () => true, rv = null) {
     const cv = h('canvas', { class: 'sheetimg' });
     cv.width = bmp.width; cv.height = bmp.height;
     const key = e.keys[x.made];
-    const pos = sheetPositions(e, bmp, n);
+    const pos = sheetPositions(e, bmp, n, shot && shot.rect);
     let showMarks = true;
     const paint = () => paintSheet(cv.getContext('2d'), e, x, bmp, pos, showMarks);
     paint();

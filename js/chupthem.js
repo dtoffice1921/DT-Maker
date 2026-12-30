@@ -2,16 +2,20 @@
 // chỗ nghi ngờ, trang chụp thêm vài khung của cùng phiếu, lọc nhiễu rồi gộp trung bình và đọc lại ảnh đã gộp.
 // Chỉ xử lí ảnh trước khi đưa cho bộ đọc, không sửa bộ đọc phiếu nào.
 
-// Lọc nhiễu nhẹ: mỗi lượt lấy trung bình có trọng số 3×3.
+// Lọc nhiễu nhẹ: mỗi lượt lấy trung bình có trọng số 3×3 (1 2 1 theo hàng rồi 1 2 1 theo cột, cộng số nguyên nên
+// ra đúng từng điểm ảnh như cộng 9 điểm một lúc, mà nhanh hơn). Viền ngoài cùng giữ nguyên.
 export function smooth({ w, h, data }, times = 4) {
   let d = data;
-  for (let t = 0; t < times; t++) {
+  const rows = [new Uint16Array(w), new Uint16Array(w), new Uint16Array(w)];
+  const across = (y, r) => { for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) r[x] = d[i - 1] + 2 * d[i] + d[i + 1]; };
+  for (let t = 0; t < times && w > 2 && h > 2; t++) {
     const o = new Uint8Array(d);
+    let [a, b, c] = rows;
+    across(0, a); across(1, b);
     for (let y = 1; y < h - 1; y++) {
-      for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) {
-        o[i] = (4 * d[i] + 2 * (d[i - 1] + d[i + 1] + d[i - w] + d[i + w])
-          + d[i - w - 1] + d[i - w + 1] + d[i + w - 1] + d[i + w + 1] + 8) >> 4;
-      }
+      across(y + 1, c);
+      for (let x = 1, i = y * w + 1; x < w - 1; x++, i++) o[i] = (a[x] + 2 * b[x] + c[x] + 8) >> 4;
+      const k = a; a = b; b = c; c = k;
     }
     d = o;
   }
