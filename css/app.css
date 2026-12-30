@@ -218,3 +218,22 @@ button.wide { width:100%; }
 .m-big { font-size:1.35em; line-height:1; vertical-align:-.12em; }
 .m-ml { display:inline-block; text-align:center; vertical-align:middle; line-height:1.15; } .m-lim { font-size:.65em; }
 .m-mm { display:inline-grid; gap:.1em .8em; vertical-align:middle; line-height:1.3; }
+
+/* Sao chép bài kiểm tra ở trang đầu */
+.cards li { display:flex; align-items:stretch; gap:8px; margin-bottom:8px; } .cards li a { flex:1 1 0; min-width:0; margin-bottom:0; overflow-wrap:anywhere; }
+.cards button.copy { flex:0 0 auto; border-radius:14px; }
+
+/* Thẻ Chấm: 4 ô, có công tắc Tự động quét */
+.actions.grade label.autosw { display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:8px; margin:0; padding:0 18px 0 14px; min-height:48px; border:1px solid var(--softline); border-radius:10px; background:var(--card); color:var(--softfg); font-size:16px; font-weight:600; cursor:pointer; }
+.redo { position:absolute; top:8px; left:8px; right:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; background:rgba(180,83,9,.95); color:#fff; padding:6px 8px 6px 12px; border-radius:8px; font-weight:600; z-index:2; } .redo[hidden] { display:none; } .redo button { padding:6px 12px; background:#fff; color:#78350f; border:0; }
+
+/* Tắt tự động quét: soát bài vừa chụp, phủ cả màn hình, camera vẫn chạy ở dưới */
+body.noscroll { overflow:hidden; }
+.soat { position:fixed; inset:0; z-index:8; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; background:var(--bg); padding:0 calc(12px + env(safe-area-inset-right)) 0 calc(12px + env(safe-area-inset-left)); }
+.soat > * { max-width:736px; margin-left:auto; margin-right:auto; }
+.soat > :first-child { position:sticky; top:0; z-index:3; padding-top:calc(8px + env(safe-area-inset-top)); background:var(--bg); }
+.rvhead { display:flex; align-items:center; gap:10px; padding:8px 14px 8px 4px; border-radius:14px; border:2px solid var(--ok); background:var(--card); } .rvhead.review { border-color:var(--warn); } .rvhead.nokey { border-color:var(--bad); }
+.rvhead button.link { font-size:30px; line-height:1; text-decoration:none; padding:8px 10px; }
+.rvhead .who { flex:1 1 0; min-width:0; } .rvhead .who > * { display:block; } .rvhead .who > b { font-size:17px; } .rvhead .who > span { font-size:13px; color:var(--muted); overflow-wrap:anywhere; } .rvhead .who > span.warnText { color:var(--warn); font-weight:700; }
+.rvhead .score { font-size:46px; line-height:1; font-weight:800; font-variant-numeric:tabular-nums; }
+.rvbar { position:sticky; bottom:0; z-index:3; display:grid; grid-template-columns:1fr 2fr; gap:10px; margin-top:14px; padding:10px 0 calc(10px + env(safe-area-inset-bottom)); background:var(--bg); } .rvbar button { min-height:52px; font-size:17px; }

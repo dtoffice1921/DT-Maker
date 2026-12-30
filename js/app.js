@@ -11,6 +11,7 @@ import { exportTestSet, exportMarked } from './bokiemtra.js';
 import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
 import { sameSheet, doubts, noise, NOISY, keepP3Flags } from './chupthem.js';
 import { readExamFiles, checkMap, showNodes, MAP_V } from './dethi.js';
+import { nextName, sameName, copyExam } from './saochep.js';
 import { byStudent, byQuestion, usedCodes, content, worstFirst, WEAK } from './phantich.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -55,6 +56,9 @@ function toast(msg, ms = 2600) {
 let camera = null;
 // keep: chỉ chuyển thẻ thì giữ camera thêm một lúc để quay lại không phải cho phép camera lần nữa.
 function stopCamera(keep = false) { if (camera) { camera.stop(keep); camera = null; } }
+// Đang mở bài vừa chụp để thầy soát và ghi điểm (chỉ khi tắt Tự động quét).
+let reviewing = false;
+function setReviewing(on) { reviewing = on; document.body.classList.toggle('noscroll', on); }
 
 // ------------------------------------------------------------------ điều hướng
 
@@ -70,7 +74,7 @@ window.addEventListener('load', () => { persist(); route(); });
 let pendingUpdate = false, lastCheck = 0;
 const sess = { get: (k) => { try { return sessionStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { sessionStorage.setItem(k, v); } catch {} }, del: (k) => { try { sessionStorage.removeItem(k); } catch {} } };
-const busy = () => !!camera || location.hash.startsWith('#/sheet/');
+const busy = () => !!camera || reviewing || location.hash.startsWith('#/sheet/');
 
 async function latestVersion() {
   const r = await fetch(`version.json?t=${Date.now()}`, { cache: 'no-store' });
@@ -196,6 +200,7 @@ window.addEventListener('beforeunload', (ev) => { if (leaveGuard && !leaveGuard(
 let routeSeq = 0;
 async function route() {
   leaveGuard = null;
+  setReviewing(false);
   stopCamera(true);
   if (pendingUpdate && !busy() && reloadForUpdate(pendingUpdate)) return;
   const [, page, id, tab] = (location.hash.slice(1) || '/').split('/');
@@ -221,6 +226,7 @@ async function homePage(app) {
     h('button', { class: 'primary big', onclick: newExam }, '+ Tạo bài kiểm tra'),
     list.length ? h('ul', { class: 'cards' }, list.map((e) => h('li', {},
       h('a', { href: `#/exam/${e.id}` }, h('b', {}, e.name), h('span', {}, `${Object.keys(e.keys || {}).length} mã đề · ${e.count || 0} bài đã chấm`)),
+      h('button', { class: 'copy', onclick: () => copyDialog(e) }, 'Sao chép'),
     ))) : h('p', { class: 'muted' }, 'Chưa có bài kiểm tra nào.'),
   );
 }
@@ -229,6 +235,36 @@ async function newExam() {
   const e = { id: uid(), name: 'Bài kiểm tra ' + new Date().toLocaleDateString('vi-VN'), created: Date.now(), form: DEFAULT_FORM, settings: defaultSettings(), keys: {}, count: 0 };
   await exams.put(e);
   location.hash = `#/exam/${e.id}/caidat`;
+}
+
+// Sao chép cấu hình và đáp án sang một bài mới chưa có bài chấm, để chấm phòng thi khác.
+async function copyDialog(e) {
+  const names = (await exams.all()).map((x) => x.name);
+  const err = h('div', { class: 'err' });
+  const inp = h('input', { value: nextName(e.name, names), autocomplete: 'off', 'aria-label': 'Tên bản sao', onkeydown: (ev) => { if (ev.key === 'Enter') ok(); } });
+  const close = () => dlg.remove();
+  let going = false;
+  const ok = async () => {
+    const name = inp.value.normalize('NFC').trim();
+    if (!name) { err.textContent = 'Thầy đặt tên cho bản sao.'; return; }
+    if (names.some((n) => sameName(n) === sameName(name))) { err.textContent = 'Đã có bài tên này. Thầy đặt tên khác để khỏi chấm nhầm phòng.'; return; }
+    if (going) return;
+    going = true;
+    try {
+      const src = await exams.get(e.id);
+      const c = copyExam(src, name, uid());
+      await exams.put(c);
+      close();
+      toast(`Đã tạo "${name}"`, 3000);
+      location.hash = `#/exam/${c.id}/cham`;
+    } catch (ex) { going = false; err.textContent = 'Không sao chép được: ' + (ex.message || ex); }
+  };
+  const dlg = h('div', { class: 'modal', onclick: (ev) => { if (ev.target === dlg) close(); } },
+    h('div', { class: 'sheet-box', role: 'dialog', 'aria-modal': 'true' },
+      h('b', {}, 'Sao chép bài kiểm tra'), inp, err,
+      h('div', { class: 'muted small' }, `Giữ cấu hình và ${Object.keys(e.keys || {}).length} mã đề của "${e.name}". Bài đã chấm không đi theo.`),
+      h('div', { class: 'kbtns2' }, h('button', { onclick: close }, 'Huỷ'), h('button', { class: 'primary', onclick: ok }, 'Sao chép'))));
+  document.body.append(dlg);
 }
 
 // ------------------------------------------------------------------ trang bài kiểm tra
@@ -731,12 +767,13 @@ function gradeTab(e, body) {
   const tally = h('p', { class: 'muted tally' });
   const video = h('video', { playsinline: true, muted: true });
   const overlay = h('canvas', { class: 'overlay' });
-  const stage = h('div', { class: 'stage' }, video, overlay, hint, banner);
+  const redo = h('div', { class: 'redo', hidden: true });
+  const stage = h('div', { class: 'stage' }, video, overlay, hint, redo, banner);
   const ui = { banner, last, tally, n: 0, mode: 'camera' };
   const filesIn = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async (ev) => {
     const fs = [...ev.target.files]; ev.target.value = '';
     let i = 0;
-    ui.mode = 'file'; ui.dups = 0; ui.errs = 0;
+    ui.mode = 'file'; ui.dups = 0; ui.errs = 0; ui.single = fs.length === 1;
     for (const f of fs) {
       hint.textContent = `Đang đọc ảnh ${++i}/${fs.length}…`;
       try {
@@ -757,6 +794,7 @@ function gradeTab(e, body) {
   const openCam = async () => {
     camera = new SheetCamera(video, overlay, worker, {
       form: formOf(e).id,
+      auto: !e.manual,
       onHint: (t) => { hint.textContent = t; },
       // Có lỗi giữa chừng thì báo ra và chụp tiếp được, không để màn hình đứng ở "Đang đọc phiếu…".
       onCapture: (frame) => handleFrame(e, frame, ui).catch((err) => {
@@ -765,24 +803,86 @@ function gradeTab(e, body) {
         return 'error';
       }),
     });
-    try { await camera.start(); camBtn.textContent = 'Tắt camera'; } catch { camera = null; toast('Không mở được camera. Trang cần chạy qua https và được cho phép dùng camera.', 5000); }
+    camera.hold = reviewing;
+    try { await camera.start(); camBtn.textContent = 'Tắt camera'; paintMode(); } catch { camera = null; toast('Không mở được camera. Trang cần chạy qua https và được cho phép dùng camera.', 5000); }
   };
   const camBtn = h('button', { class: 'primary', onclick: async () => {
-    if (camera) { stopCamera(); dropKept(); camBtn.textContent = 'Mở camera'; hint.textContent = 'Đã tắt camera'; return; }
+    if (camera) { stopCamera(); dropKept(); camBtn.textContent = 'Mở camera'; hint.textContent = 'Đã tắt camera'; paintMode(); return; }
     sound.unlock();
     await openCam();
   } }, 'Mở camera');
+  const snapBtn = h('button', { onclick: async () => {
+    sound.unlock();
+    if (!camera) { toast('Thầy bấm "Mở camera" trước'); return; }
+    if (!e.manual) { camera.snap(); return; }
+    // Tắt tự động quét: mỗi lần bấm đúng một bài, bấm hai lần liền không thành hai bài.
+    if (ui.shot || reviewing) return;
+    if (!video.videoWidth) { toast('Camera đang mở, thầy chờ một chút'); return; }
+    ui.shot = true; paintMode();
+    clearTimeout(ui.bannerTimer); banner.hidden = true;
+    try { await camera.snap(); } finally { ui.shot = false; paintMode(); }
+  } }, 'Chụp ngay');
+  const autoSw = h('input', { type: 'checkbox', class: 'switch', checked: !e.manual, onchange: async (ev) => {
+    e.manual = !ev.target.checked;
+    e.pending = null; ui.retake = null;
+    if (camera) camera.setAuto(!e.manual);
+    ui.last.replaceChildren();
+    paintMode();
+    await exams.put(e);
+  } });
+  function paintMode() {
+    const m = !!e.manual;
+    camBtn.className = m && camera ? '' : 'primary';
+    snapBtn.className = m && camera ? 'primary' : '';
+    snapBtn.disabled = !!ui.shot;
+    snapBtn.textContent = ui.shot ? 'Đang chấm…' : 'Chụp ngay';
+    if (m) tally.textContent = e.count ? `Đã chấm ${e.count} bài.` : '';
+    else tally.textContent = ui.n ? `Lượt này đã chấm ${ui.n} phiếu.` : '';
+    redo.hidden = !ui.retake;
+    if (ui.retake) redo.replaceChildren(h('span', {}, `Đang chụp lại bài số ${ui.retake.no}`), h('button', { onclick: () => { const { id } = ui.retake; ui.retake = null; paintMode(); ui.review(id); } }, 'Thôi'));
+  }
+
+  // Mở bài vừa chụp trên cả màn hình: soát, sửa, ghi điểm, rồi mới chụp bài tiếp theo. Camera vẫn giữ mở ở dưới
+  // để iPhone không hỏi quyền lại. e.pending nhớ bài đang soát, nên khoá máy hay thoát ra mở lại vẫn thấy bài đó.
+  ui.review = async (id, fromFile = false) => {
+    if (camera) camera.hold = true;
+    setReviewing(true);
+    const box = h('div', { class: 'soat' });
+    const rv = { e, fromFile };
+    const shut = async (reopen) => {
+      if (rv.dispose) rv.dispose();
+      box.remove();
+      setReviewing(false);
+      paintMode();
+      if (!ui.retake) ui.last.replaceChildren(...(ui.lastId ? [h('button', { class: 'link', onclick: () => ui.review(ui.lastId) }, 'Mở lại bài vừa chấm')] : []));
+      if (camera && camera.alive()) { camera.hold = false; camera.seen = null; } else if (reopen || camera) { stopCamera(); await openCam(); }
+    };
+    rv.next = async () => { ui.lastId = id; e.pending = null; await exams.put(e); await shut(!fromFile); };
+    rv.back = async () => { ui.lastId = id; e.pending = null; await exams.put(e); await shut(false); };
+    rv.retake = async (no) => { ui.retake = { id, no }; await shut(true); };
+    rv.gone = async () => { ui.lastId = null; e.pending = null; await exams.put(e); await shut(false); };
+    if (e.pending !== id) { e.pending = id; await exams.put(e); }
+    await sheetPage(id, box, () => { if (!document.contains(body)) return false; body.append(box); return true; }, rv);
+  };
   // Vừa chuyển thẻ khi camera đang mở: mở lại luôn bằng camera đang giữ, không hỏi quyền.
   if (hasKept()) setTimeout(openCam);
   put(body,
     nk ? null : h('div', { class: 'warn' }, 'Chưa có đáp án. Vẫn chấm được, nhưng điểm sẽ tính khi thầy nhập đáp án ở thẻ Đáp án.'),
     stage,
-    h('div', { class: 'actions' }, camBtn,
-      h('button', { onclick: () => { sound.unlock(); if (camera) camera.snap(); else toast('Thầy bấm "Mở camera" trước'); } }, 'Chụp ngay'),
-      h('button', { onclick: () => filesIn.click() }, 'Chọn ảnh có sẵn'), filesIn),
+    h('div', { class: 'actions two grade' }, camBtn, snapBtn,
+      h('button', { onclick: () => filesIn.click() }, 'Chọn ảnh có sẵn'),
+      h('label', { class: 'autosw' }, h('span', {}, 'Tự động quét'), autoSw), filesIn),
     tally,
     last,
   );
+  paintMode();
+  // Lần trước chưa soát xong một bài (khoá máy, thoát ra giữa chừng): mở lại đúng bài đó.
+  if (e.manual && e.pending) {
+    sheets.get(e.pending).then((x) => {
+      if (!document.contains(body) || reviewing) return;
+      if (x && x.examId === e.id) ui.review(x.id); else { e.pending = null; exams.put(e); }
+    });
+  }
 }
 
 // Âm báo: tiếng cao khi chấm xong, tiếng trầm khi lỗi. Trình duyệt chỉ cho phát sau khi thầy bấm một nút.
@@ -892,6 +992,7 @@ async function handleFrame(e, frame, ui, label) {
     cam: frame.cam || '', shots: r.shots || 1, // cỡ khung hình camera và số khung đã gộp, để dò lỗi theo từng máy
   };
   applyScore(x, e);
+  if (e.manual && (ui.mode !== 'file' || ui.single)) return saveOne(e, x, ui);
 
   // Cùng SBD và cùng mã đề đã có trong bài này: không lưu thêm, hỏi thầy.
   let known = !/[-*]/.test(x.sbd) ? (await sheets.byExam(e.id)).find((o) => o.sbd === x.sbd && o.made === x.made) : null;
@@ -929,6 +1030,47 @@ async function handleFrame(e, frame, ui, label) {
     ], [], 3000);
   }
   return 'ok';
+}
+
+// Tắt tự động quét: lưu bài vừa chụp rồi mở ngay bài đó. Bài thi cắt phách thường không có SBD, và hai em có thể tô
+// trùng SBD, nên khi nghi trùng thì để thầy quyết, không tự bỏ qua và không ghi đè bài khác.
+async function saveOne(e, x, ui) {
+  const list = await sheets.byExam(e.id);
+  const old = ui.retake ? list.find((o) => o.id === ui.retake.id) : null;
+  const read = JSON.stringify(x.read);
+  const k = list.findIndex((o) => o !== old && o.readMade === x.made
+    && ((!/[-*]/.test(x.sbd) && (o.sbd === x.sbd || o.readSbd === x.sbd)) || JSON.stringify(o.read) === read));
+  if (k >= 0) {
+    if (camera) camera.hold = true;
+    sound.play('warn');
+    const pick = await askSame(ui, list[k], k + 1, x, old ? ui.retake.no : list.length + 1);
+    if (pick === 'open') { ui.retake = null; await ui.review(list[k].id, ui.mode === 'file'); return 'dup'; }
+  }
+  if (old) { x.id = old.id; x.time = old.time; }
+  await sheets.put(x);
+  ui.retake = null;
+  if (!old) { e.count = (e.count || 0) + 1; ui.n++; }
+  e.pending = x.id;
+  await exams.put(e);
+  if (k < 0) sound.play(x.status === 'ok' ? 'ok' : 'warn');
+  await ui.review(x.id, ui.mode === 'file');
+  return 'ok';
+}
+
+function askSame(ui, known, no, x, newNo) {
+  return new Promise((res) => {
+    const pts = (y) => (y.score ? `${fmt(y.score.total)} điểm` : 'chưa có điểm');
+    const why = JSON.stringify(known.read) === JSON.stringify(x.read) ? `Các câu tô giống hệt bài số ${no}` : `Cùng số báo danh ${x.sbd} với bài số ${no}`;
+    const done = (v) => { dlg.remove(); res(v); };
+    const dlg = h('div', { class: 'modal' },
+      h('div', { class: 'sheet-box', role: 'dialog', 'aria-modal': 'true' },
+        h('b', {}, 'Bài này có thể đã chấm rồi'),
+        h('div', {}, `${why}, cùng mã đề ${x.made}. Bài số ${no}: ${pts(known)}. Lần chụp này: ${pts(x)}.`),
+        h('div', { class: 'kbtns2' },
+          h('button', { onclick: () => done('open') }, `Mở bài số ${no}`),
+          h('button', { class: 'primary', onclick: () => done('new') }, `Là bài khác, lưu bài số ${newNo}`))));
+    ui.banner.parentElement.parentElement.append(dlg);
+  });
 }
 
 function grayToJpeg({ w, h: hh, data }) {
@@ -1319,10 +1461,11 @@ function studentBlock(e, S) {
 
 // ------------------------------------------------------------------ một phiếu: xem lại và sửa
 
-async function sheetPage(id, app, mount = () => true) {
+// rv: đang soát bài vừa chụp (tắt tự động quét), xem ui.review ở thẻ Chấm.
+async function sheetPage(id, app, mount = () => true, rv = null) {
   const x = await sheets.get(id);
   if (!x) { mount(); location.hash = '#/'; return; }
-  const e = await exams.get(x.examId);
+  const e = rv ? rv.e : await exams.get(x.examId);
   let bmp = null;
   try { if (x.img) bmp = await createImageBitmap(x.img); } catch {}
   const s = e.settings;
@@ -1335,7 +1478,7 @@ async function sheetPage(id, app, mount = () => true) {
   const idx = ids.indexOf(x.id);
   if (mount.peek && !mount.peek()) { if (bmp && bmp.close) bmp.close(); return; } // thầy đã sang em khác trong lúc đang tải
   const view = { zoom: 1, sx: 0, sy: 0 }; // độ phóng ảnh cả phiếu, giữ nguyên khi sang em khác
-  try { Object.assign(view, JSON.parse(sess.get('dtm-sheet-view') || '{}')); } catch {}
+  if (!rv) try { Object.assign(view, JSON.parse(sess.get('dtm-sheet-view') || '{}')); } catch {}
   sess.del('dtm-sheet-view');
   const anchor = sess.get('dtm-sheet-anchor'); sess.del('dtm-sheet-anchor');
   const slide = sess.get('dtm-slide'); sess.del('dtm-slide');
@@ -1351,7 +1494,7 @@ async function sheetPage(id, app, mount = () => true) {
     sess.set('dtm-slide', d > 0 ? 'next' : 'prev');
     location.replace(`#/sheet/${ids[j]}`);
   };
-  const navRow = () => idx < 0 || ids.length < 2 ? null : h('div', { class: 'sheetnav' },
+  const navRow = () => rv || idx < 0 || ids.length < 2 ? null : h('div', { class: 'sheetnav' },
     h('button', { onclick: () => go(-1), disabled: idx === 0 }, '‹ Em trước'),
     h('span', { class: 'muted' }, `${idx + 1}/${ids.length}`),
     h('button', { onclick: () => go(1), disabled: idx === ids.length - 1 }, 'Em sau ›'));
@@ -1384,12 +1527,22 @@ async function sheetPage(id, app, mount = () => true) {
 
   const head = h('div');
   const main = h('div');
-  put(app, h('header', { class: 'bar' }, h('a', { href: `#/exam/${e.id}/${sess.get('dtm-list-tab') === 'phantich' ? 'phantich' : 'ketqua'}`, class: 'back' }, '‹'), h('h2', {}, 'Phiếu chấm')), navRow(), head, main);
+  if (rv) {
+    put(app, head, main, h('div', { class: 'rvbar' },
+      h('button', { onclick: () => rv.retake(idx + 1) }, 'Chụp lại'),
+      h('button', { class: 'primary', onclick: async (ev) => {
+        ev.currentTarget.disabled = true;
+        // Thầy đã nhìn các chỗ cần xem lại ngay trên màn hình này, nên sang bài sau là xác nhận điểm.
+        if (x.status === 'review') { x.reviewed = true; applyScore(x, e); await sheets.put(x); }
+        rv.next();
+      } }, rv.fromFile ? 'Xong bài này' : 'Chụp bài tiếp theo')));
+  } else put(app, h('header', { class: 'bar' }, h('a', { href: `#/exam/${e.id}/${sess.get('dtm-list-tab') === 'phantich' ? 'phantich' : 'ketqua'}`, class: 'back' }, '‹'), h('h2', {}, 'Phiếu chấm')), navRow(), head, main);
   if (slide) app.classList.add(slide === 'next' ? 'slide-next' : 'slide-prev');
 
   // Vuốt ngang để sang em trước, em sau. Khi ảnh cả phiếu đang phóng to thì vuốt trên ảnh là kéo ảnh.
   let t0 = null;
   app.addEventListener('touchstart', (ev) => {
+    if (rv) return; // đang soát bài vừa chụp thì không lướt sang bài khác
     const el = ev.target;
     if (ev.touches.length > 1 || el.closest('input,select,textarea') || (view.zoom > 1 && el.closest('.sheetwrap'))) { t0 = null; return; }
     t0 = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, t: Date.now() };
@@ -1401,15 +1554,25 @@ async function sheetPage(id, app, mount = () => true) {
     t0 = null;
     if (Math.abs(dx) > 60 && Math.abs(dx) > 1.8 * Math.abs(dy) && dt < 800) go(dx < 0 ? 1 : -1);
   }, { passive: true });
-  const onKey = (ev) => { if (ev.target.closest && ev.target.closest('input,select,textarea')) return; if (ev.key === 'ArrowRight') go(1); else if (ev.key === 'ArrowLeft') go(-1); };
+  const onKey = (ev) => { if (rv) return; if (ev.target.closest && ev.target.closest('input,select,textarea')) return; if (ev.key === 'ArrowRight') go(1); else if (ev.key === 'ArrowLeft') go(-1); };
   document.addEventListener('keydown', onKey);
-  window.addEventListener('hashchange', () => { document.removeEventListener('keydown', onKey); if (bmp && bmp.close) bmp.close(); }, { once: true });
+  const dispose = () => { window.removeEventListener('hashchange', dispose); document.removeEventListener('keydown', onKey); if (bmp && bmp.close) bmp.close(); };
+  window.addEventListener('hashchange', dispose);
+  if (rv) rv.dispose = dispose;
+  let allOpen = false; // "Xem và sửa mọi câu" đang mở: sửa xong một câu vẫn để mở
 
   function render() {
     head.innerHTML = ''; main.innerHTML = '';
     const key = e.keys[x.made];
     if (!bmp) put(head, h('div', { class: 'warn' }, 'Ảnh của phiếu này bị lỗi khi lưu nên không xem được. Điểm và các câu trả lời vẫn còn. Muốn có lại ảnh, thầy chụp lại phiếu này. Nếu máy hỏi thì bấm "Lưu đè lần này"; nếu máy lưu thành dòng mới thì xoá phiếu này bằng nút Xoá phiếu ở cuối trang.'));
-    put(head, h('div', { class: `result ${x.status}` },
+    if (rv) put(head, h('div', { class: `rvhead ${x.status}` },
+      h('button', { class: 'link', 'aria-label': 'Về camera', onclick: () => rv.back() }, '‹'),
+      h('div', { class: 'who' }, h('b', {}, `Bài số ${idx + 1}`), h('span', {}, e.name),
+        h('span', {}, `Mã đề ${x.made}` + (/^-*$/.test(x.sbd) ? '' : ` · SBD ${x.sbd}`)),
+        x.score ? h('span', {}, `P1 ${fmt(x.score.p1)} · P2 ${fmt(x.score.p2)} · P3 ${fmt(x.score.p3)}`) : null,
+        x.status === 'ok' ? null : h('span', { class: 'warnText' }, statusText(x))),
+      h('div', { class: 'score' }, x.score ? fmt(x.score.total) : '?')));
+    else put(head, h('div', { class: `result ${x.status}` },
       nameCanvas(x, true, formOf(e), bmp),
       h('div', {}, h('span', {}, 'SBD ', h('b', {}, x.sbd)), h('span', {}, 'Mã đề ', h('b', {}, x.made))),
       h('div', { class: 'score' }, x.score ? fmt(x.score.total) : '?'),
@@ -1419,7 +1582,9 @@ async function sheetPage(id, app, mount = () => true) {
     // Mã đề và SBD: một dòng mỗi thứ, ảnh chỉ hiện khi bấm.
     const codes = Object.keys(e.keys).sort();
     const [mBtn, mSlot] = photoToggle('made');
-    put(main, h('div', { class: 'item' + (!key ? ' bad' : '') },
+    // Soát bài vừa chụp: ảnh phiếu lên trước, mã đề và SBD xuống dưới (trừ khi mã đề chưa đúng nên chưa có điểm).
+    const ids2 = rv && key ? h('div') : main;
+    put(ids2, h('div', { class: 'item' + (!key ? ' bad' : '') },
       h('div', { class: 'row' }, h('span', {}, h('b', {}, 'Mã đề '),
         !key ? h('span', { class: 'warnText' }, statusText(x)) : h('span', { class: 'muted' }, 'máy đọc ' + x.readMade)), mBtn),
       h('div', { class: 'row left' },
@@ -1428,7 +1593,7 @@ async function sheetPage(id, app, mount = () => true) {
           h('option', { value: '' }, 'Chọn mã đề…'), codes.map((c) => h('option', { value: c, selected: c === x.made }, c))) : null),
       mSlot));
     const [sBtn, sSlot] = photoToggle('sbd');
-    put(main, h('div', { class: 'item' },
+    put(ids2, h('div', { class: 'item' },
       h('div', { class: 'row' }, h('b', {}, 'Số báo danh'), sBtn),
       h('input', { value: x.sbd, inputmode: 'numeric', class: 'code', onchange: (ev) => { x.sbd = ev.target.value.trim(); save(); } }),
       sSlot));
@@ -1453,8 +1618,10 @@ async function sheetPage(id, app, mount = () => true) {
         }
         put(main, editor(part, q, text, true));
       }
-      if (!x.reviewed) put(main, h('button', { class: 'primary big', onclick: () => { x.reviewed = true; save(); toast('Đã xác nhận phiếu'); } }, 'Đã xem xong, xác nhận điểm'));
+      if (!x.reviewed && !rv) put(main, h('button', { class: 'primary big', onclick: () => { x.reviewed = true; save(); toast('Đã xác nhận phiếu'); } }, 'Đã xem xong, xác nhận điểm'));
     }
+
+    if (rv && bmp) put(main, fullSheet());
 
     // Câu bỏ trống: liệt kê gọn, bấm vào câu nào thì mở chỗ chọn câu đó.
     const blanks = [];
@@ -1474,12 +1641,14 @@ async function sheetPage(id, app, mount = () => true) {
       for (const [p, q] of blanks) if (open.has(`${p}:${q}`)) put(main, editor(p, q, 'Máy không thấy ô nào tô', false));
     }
 
-    put(main, h('details', {}, h('summary', {}, 'Xem và sửa mọi câu'),
+    put(main, h('details', { open: allOpen, ontoggle: (ev) => { if (ev.target.isConnected) allOpen = ev.target.open; } }, h('summary', {}, 'Xem và sửa mọi câu'),
       ...['p1', 'p2', 'p3'].flatMap((p) => Array.from({ length: n[p] }, (_, q) => editor(p, q, null, false)))));
-    if (bmp) put(main, fullSheet());
+    if (ids2 !== main) put(main, ids2);
+    if (bmp && !rv) put(main, fullSheet());
     put(main, h('button', { class: 'danger', onclick: async () => {
       if (!confirm('Xoá phiếu này?')) return;
       await sheets.del(x.id); e.count = Math.max(0, (e.count || 1) - 1); await exams.put(e);
+      if (rv) { rv.gone(); return; }
       location.hash = `#/exam/${e.id}/ketqua`;
     } }, 'Xoá phiếu'));
   }
