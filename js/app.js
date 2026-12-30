@@ -227,6 +227,7 @@ async function homePage(app) {
     list.length ? h('ul', { class: 'cards' }, list.map((e) => h('li', {},
       h('a', { href: `#/exam/${e.id}` }, h('b', {}, e.name), h('span', {}, `${Object.keys(e.keys || {}).length} mã đề · ${e.count || 0} bài đã chấm`)),
       h('button', { class: 'copy', onclick: () => copyDialog(e) }, 'Sao chép'),
+      h('button', { class: 'danger del', onclick: (ev) => deleteDialog(e, ev.currentTarget.closest('li')) }, 'Xoá'),
     ))) : h('p', { class: 'muted' }, 'Chưa có bài kiểm tra nào.'),
   );
 }
@@ -265,6 +266,28 @@ async function copyDialog(e) {
       h('b', {}, 'Sao chép bài kiểm tra'), inp, err,
       h('div', { class: 'muted small' }, `Giữ cấu hình và ${Object.keys(e.keys || {}).length} mã đề của "${e.name}". Bài đã chấm không đi theo.`),
       h('div', { class: 'kbtns2' }, h('button', { onclick: close }, 'Huỷ'), h('button', { class: 'primary', onclick: ok }, 'Sao chép'))));
+  document.body.append(dlg);
+}
+
+// Xoá bài kiểm tra ngay ở trang đầu. Nút nằm sát Sao chép nên luôn hỏi lại, nêu rõ tên bài và số bài đã chấm sẽ mất.
+async function deleteDialog(e, li) {
+  const n = (await sheets.ids(e.id)).length;
+  const close = () => dlg.remove();
+  const ok = async (ev) => {
+    const btn = ev.currentTarget; btn.disabled = true;
+    try { await exams.del(e.id); } catch (ex) { btn.disabled = false; toast('Không xoá được: ' + (ex.message || ex), 4000); return; }
+    close();
+    toast(`Đã xoá "${e.name}"`);
+    // Bỏ đúng dòng đó, danh sách không nhảy về đầu trang; hết bài thì vẽ lại trang đầu.
+    const ul = li.parentElement;
+    li.remove();
+    if (ul && !ul.children.length) route();
+  };
+  const dlg = h('div', { class: 'modal', onclick: (ev) => { if (ev.target === dlg) close(); } },
+    h('div', { class: 'sheet-box', role: 'dialog', 'aria-modal': 'true' },
+      h('b', {}, `Xoá "${e.name}"?`),
+      h('div', {}, n ? `Mất luôn ${n} bài đã chấm và đáp án của bài này. Không lấy lại được.` : 'Bài này chưa có bài chấm nào. Cấu hình và đáp án sẽ mất, không lấy lại được.'),
+      h('div', { class: 'kbtns2' }, h('button', { onclick: close }, 'Huỷ'), h('button', { class: 'danger solid', onclick: ok }, 'Xoá'))));
   document.body.append(dlg);
 }
 

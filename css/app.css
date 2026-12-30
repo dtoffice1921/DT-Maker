@@ -221,7 +221,9 @@ button.wide { width:100%; }
 
 /* Sao chép bài kiểm tra ở trang đầu */
 .cards li { display:flex; align-items:stretch; gap:8px; margin-bottom:8px; } .cards li a { flex:1 1 0; min-width:0; margin-bottom:0; overflow-wrap:anywhere; }
-.cards button.copy { flex:0 0 auto; border-radius:14px; }
+.cards li button { flex:0 0 auto; margin:0; padding:10px; border-radius:14px; } .cards button.del { min-width:52px; }
+.modal button.danger.solid { margin:0; background:var(--bad); border-color:var(--bad); color:#fff; } @media (prefers-color-scheme: dark) { .modal button.danger.solid { color:#1b1726; } }
+.modal .sheet-box > b { overflow-wrap:anywhere; }
 
 /* Thẻ Chấm: 4 ô, có công tắc Tự động quét */
 .actions.grade label.autosw { display:flex; flex-direction:row; align-items:center; justify-content:space-between; gap:8px; margin:0; padding:0 18px 0 14px; min-height:48px; border:1px solid var(--softline); border-radius:10px; background:var(--card); color:var(--softfg); font-size:16px; font-weight:600; cursor:pointer; }

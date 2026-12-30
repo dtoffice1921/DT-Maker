@@ -117,4 +117,20 @@ async function run() {
   btn('Chấm').click(); await until(() => q('.stage'), 'chấm'); q('.autosw input').click(); await sleep(200); if (btn('Mở camera')) btn('Mở camera').click(); sheet = null; await sleep(1500); sheet = S[3].img; await until(() => q('.banner:not([hidden])'), 'bật lại tự động'); ok(!q('.soat'), 'bật lại: tự chụp, không mở màn hình soát');
   log(bad ? `XONG, ${bad} chỗ SAI` : 'XONG, ĐẠT HẾT');
 }
-const go = document.createElement('button'); go.textContent = 'Bắt đầu thử'; logEl.append(go); go.onclick = () => { go.remove(); run().catch((e) => { if (e instanceof Stop) log('DỪNG để xem'); else { log('SAI  ' + e.message + ' ' + (e.stack || '').split('\n')[1]); log('màn hình: ' + (d && d.body.innerText.slice(0, 600))); } }); };
+async function runXoa() {
+  await load();
+  await new Promise((r) => { const x = w.indexedDB.open('dt-maker'); x.onsuccess = () => { const t = x.result.transaction(['exams', 'sheets'], 'readwrite'), E = t.objectStore('exams'), H = t.objectStore('sheets'); E.clear(); H.clear();
+    ['Cuối kì 1 Vật lí 12 - Phòng 1', 'Cuối kì 1 Vật lí 12 - Phòng 2', 'Kiểm tra cuối học kì 1 môn Vật lí khối 12 năm học 2026-2027 - Phòng thi số 03'].forEach((name, i) => { E.put({ id: 'x' + i, name, created: 10 - i, rule: 2, form: 'tnmaker2025', settings: defaultSettings(), keys: { 1201: key }, count: [2, 3, 0][i] }); for (let k = 0; k < [2, 3, 0][i]; k++) H.put({ id: `s${i}${k}`, examId: 'x' + i, time: k, flags: [], made: '1201', sbd: '--------', status: 'ok' }); });
+    t.oncomplete = () => { x.result.close(); r(); }; }; });
+  await load(); await until(() => qa('.cards li').length === 3, 'ba bài'); await step('ds');
+  const li = (n) => qa('.cards li').find((x) => x.textContent.includes(n));
+  btn('Xoá', li('Phòng 2')).click(); await until(() => q('.modal'), 'hỏi lại'); ok(/Phòng 2/.test(q('.modal').textContent) && /3 bài đã chấm/.test(q('.modal').textContent), q('.modal').innerText.replace(/\n+/g, ' / ')); await step('hoi');
+  btn('Huỷ', q('.modal')).click(); await sleep(200); ok(!q('.modal') && (await db()).exams.length === 3 && qa('.cards li').length === 3, 'Huỷ: không mất gì');
+  btn('Xoá', li('Phòng 2')).click(); await until(() => q('.modal'), 'hỏi lại'); const xb = btn('Xoá', q('.modal')); xb.click(); xb.click(); await until(() => qa('.cards li').length === 2, 'danh sách');
+  let z = await db(); ok(z.exams.length === 2 && z.sheets.length === 2 && z.sheets.every((x) => x.examId === 'x0') && w.location.hash.length < 3, 'Xoá Phòng 2: Phòng 1 còn 2 bài, ở lại trang đầu'); await step('sau');
+  btn('Sao chép', li('Phòng 1')).click(); await until(() => q('.modal input'), 'sao chép'); ok(/Phòng 2$/.test(q('.modal input').value), 'Phòng 2 đã xoá nên tên đó dùng lại được'); await click('Sao chép', q('.modal')); await until(() => q('.stage'), 'bản sao'); btn('‹').click(); await until(() => qa('.cards li').length === 3, 'về đầu');
+  btn('Xoá', li('Phòng 1')).click(); await until(() => q('.modal'), 'hỏi'); btn('Xoá', q('.modal')).click(); await until(() => qa('.cards li').length === 2, 'xoá gốc'); z = await db(); ok(z.exams.some((e) => /Phòng 2$/.test(e.name) && Object.keys(e.keys).length === 1) && !z.sheets.length, 'xoá bài gốc: bản sao còn nguyên đáp án');
+  btn('Xoá', li('số 03')).click(); await until(() => q('.modal'), 'hỏi'); ok(/chưa có bài chấm/.test(q('.modal').textContent), q('.modal').innerText.replace(/\n+/g, ' / ')); btn('Xoá', q('.modal')).click(); await sleep(400); btn('Xoá', li('Phòng 2')).click(); await until(() => q('.modal'), 'hỏi'); btn('Xoá', q('.modal')).click(); await until(() => /Chưa có bài kiểm tra nào/.test(d.body.textContent), 'hết bài'); ok(true, 'hết bài: trang đầu báo chưa có bài nào');
+  log(bad ? `XONG, ${bad} chỗ SAI` : 'XONG, ĐẠT HẾT');
+}
+const go = document.createElement('button'); go.textContent = 'Bắt đầu thử'; logEl.append(go); go.onclick = () => { go.remove(); (new URLSearchParams(location.search).has('xoa') ? runXoa() : run()).catch((e) => { if (e instanceof Stop) log('DỪNG để xem'); else { log('SAI  ' + e.message + ' ' + (e.stack || '').split('\n')[1]); log('màn hình: ' + (d && d.body.innerText.slice(0, 600))); } }); };

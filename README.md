@@ -18,6 +18,7 @@ Mọi thứ chạy trên máy: ảnh phiếu, bài làm và điểm chỉ lưu t
   - Bài giống hệt bài đã chấm, hoặc trùng SBD và mã đề, thì máy hỏi là bài cũ hay bài khác, không tự bỏ qua hay ghi đè (bài cắt phách thường không có SBD).
   - Chọn nhiều ảnh có sẵn cùng lúc thì vẫn chấm liền một lượt như cũ; chọn một ảnh thì mở bài đó để soát.
 - **Sao chép bài kiểm tra (chấm theo từng phòng thi):** ở trang đầu, bấm **Sao chép** cạnh bài kiểm tra. Bản sao có đủ cấu hình, đáp án và tệp Đề gộp, chưa có bài chấm nào, và đứng riêng hẳn với bài gốc. Máy gợi ý tên theo số phòng kế tiếp và không cho trùng tên (`js/saochep.js`).
+- **Xoá bài kiểm tra:** nút **Xoá** cạnh nút Sao chép ở trang đầu (và ở cuối thẻ Cấu hình). Máy hỏi lại một lần, nêu tên bài và số bài đã chấm sẽ mất.
 - **Câu chưa chắc thì hỏi lại, không tự cho 0 điểm:**
   - ô tô nhạt, tô lệch, tẩy chưa sạch, tô nhiều ô;
   - mã đề đọc không đủ hoặc không có trong đáp án;
