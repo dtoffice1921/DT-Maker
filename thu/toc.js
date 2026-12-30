@@ -32,7 +32,7 @@ function frames(a, sd, count) {
 }
 const K0 = { p1: 'ABCDABCDABCDABCDAB', p2: ['DSDS', 'DDSS', 'SSDD', 'DSSD'], p3: ['12', '2,5', '-3', '0,75', '198', '40'] };
 const key = { p1: [...K0.p1], p2: K0.p2.map((s) => [...s]), p3: K0.p3 };
-const variant = (i) => { const p = [...K0.p1]; for (let k = 0; k < 6; k++) p[(i * 5 + k * 3) % 18] = LT[(i + k) % 4]; p[0] = LT[i % 4]; p[1] = LT[(i >> 2) % 4]; return { made: '1201', ...K0, p1: p.join('') }; };
+const variant = (i) => { const p = [...K0.p1].map((_, k) => LT[(i * 3 + k * (i % 3 + 1) + (i >> 2)) % 4]); return { made: '1201', ...K0, p1: p.join(''), p3: ['12', '2,5', '-3', String(10 + i), '198', String(50 - i)] }; };
 const want = (a) => String(score({ p1: [...a.p1], p2: a.p2.map((s) => [...s]), p3: a.p3 }, key, defaultSettings()).total).replace('.', ',');
 let w, d, ev = [], t0 = 0;
 const q = (s) => d.querySelector(s);
@@ -83,7 +83,7 @@ async function manual(name, sd, cu) {
     s = newSheet(sd); show = s.fr; await sleep(700); ev = []; const a = performance.now(); await click('Chụp bài tiếp theo'); await until(() => !q('.soat'), 'đóng'); const c = performance.now(); await seen(); const b = performance.now(); await sleep(150); add(`${name}, Chụp bài tiếp theo (tờ mới nằm sẵn)`, b - a, `về camera ${(c - a).toFixed(0)}, ` + parts(a, b), good(s.a)); await sleep(500);
   }
   for (let i = 0; i < LAN; i++) { // bấm trước, đổi tờ sau
-    await click('Chụp bài tiếp theo'); await until(() => /vừa chấm/.test(q('.hint') && q('.hint').textContent), 'thấy tờ cũ'); s = newSheet(sd); await sleep(300); ev = []; const a = performance.now(); show = s.fr; await seen(); const b = performance.now(); await sleep(150); add(`${name}, đổi tờ sau khi bấm`, b - a, parts(a, b), good(s.a)); await sleep(500);
+    await click('Chụp bài tiếp theo'); await until(() => /vừa chấm/.test(q('.hint') && q('.hint').textContent), 'thấy tờ cũ'); s = newSheet(sd); await sleep(300); show = null; await sleep(500); ev = []; const a = performance.now(); show = s.fr; await seen(); const b = performance.now(); await sleep(150); add(`${name}, đổi tờ sau khi bấm`, b - a, parts(a, b), good(s.a)); await sleep(500);
   }
   burn(false);
 }
@@ -96,6 +96,7 @@ async function auto(name, sd, cu) {
   burn(false);
 }
 async function run() {
+  if (Q.get('nhan')) log('');
   const { VERSION } = await import('../js/version.js'); log(`Bản ${VERSION}, ${navigator.hardwareConcurrency} nhân, chiếm máy k=${K}, ${CU} bài có sẵn. ${navigator.userAgent}`);
   const all = { ro0: () => manual('Ảnh rõ, 0 bài', 0, 0), ro: () => manual(`Ảnh rõ, ${CU} bài`, 0, CU), nhieu: () => manual(`Ảnh nhiễu, ${CU} bài`, 14, CU), tdro: () => auto(`Ảnh rõ, ${CU} bài`, 0, CU), tdnhieu: () => auto(`Ảnh nhiễu, ${CU} bài`, 14, CU) };
   for (const n of CO.length ? CO : Object.keys(all)) { try { await all[n](); } catch (e) { log('LỖI ' + n + ' ' + e.message + ' màn hình: ' + d.body.innerText.slice(0, 300)); burn(false); } }
