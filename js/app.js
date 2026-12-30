@@ -12,6 +12,7 @@ import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
 import { sameSheet, doubts, noise, NOISY, keepP3Flags } from './chupthem.js';
 import { readExamFiles, checkMap, showNodes, MAP_V } from './dethi.js';
 import { nextName, sameName, copyExam } from './saochep.js';
+import { samePaper, compareSheets } from './tobai.js';
 import { byStudent, byQuestion, usedCodes, content, worstFirst, WEAK } from './phantich.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -828,6 +829,7 @@ function gradeTab(e, body) {
       }),
     });
     camera.hold = reviewing;
+    if (e.manual && ui.once) camera.waitNext();
     try { await camera.start(); camBtn.textContent = 'Tắt camera'; paintMode(); } catch { camera = null; toast('Không mở được camera. Trang cần chạy qua https và được cho phép dùng camera.', 5000); }
   };
   const camBtn = h('button', { class: 'primary', onclick: async () => {
@@ -835,6 +837,12 @@ function gradeTab(e, body) {
     sound.unlock();
     await openCam();
   } }, 'Mở camera');
+  // Mở lại bài vừa chấm: thôi chờ bài kế tiếp; lỡ máy đang chụp dở một bài thì để bài đó hiện ra.
+  const reopen = async () => {
+    if (ui.shot) return;
+    if (camera) { camera.once = false; await camera.idle(); }
+    if (!reviewing) ui.review(ui.lastId);
+  };
   const snapBtn = h('button', { onclick: async () => {
     sound.unlock();
     if (!camera) { toast('Thầy bấm "Mở camera" trước'); return; }
@@ -844,16 +852,27 @@ function gradeTab(e, body) {
     if (!video.videoWidth) { toast('Camera đang mở, thầy chờ một chút'); return; }
     ui.shot = true; paintMode();
     clearTimeout(ui.bannerTimer); banner.hidden = true;
-    try { await camera.snap(); } finally { ui.shot = false; paintMode(); }
+    const cam = camera, wait = cam.once;
+    cam.once = false; // đang chờ bài kế tiếp mà thầy tự bấm chụp: chụp ngay tờ trong khung
+    try {
+      await cam.idle();
+      if (reviewing || camera !== cam) return;
+      if (await cam.snap() === 'error' && wait) cam.waitNext();
+    } finally { ui.shot = false; paintMode(); }
   } }, 'Chụp ngay');
   const autoSw = h('input', { type: 'checkbox', class: 'switch', checked: !e.manual, onchange: async (ev) => {
     e.manual = !ev.target.checked;
-    e.pending = null; ui.retake = null;
+    e.pending = null; ui.retake = null; setNext(null);
     if (camera) camera.setAuto(!e.manual);
     ui.last.replaceChildren();
     paintMode();
     await exams.put(e);
   } });
+  // Đang chờ tự chụp bài kế tiếp (sau khi bấm "Chụp bài tiếp theo"). Nhớ qua lần khoá máy hay chuyển thẻ,
+  // cùng với bài vừa chấm để không chụp lại đúng tờ đó.
+  const nk1 = `dtm-next-${e.id}`;
+  function setNext(id) { ui.once = !!id; if (id) sess.set(nk1, id); else sess.del(nk1); }
+  if (e.manual && !e.pending && sess.get(nk1)) { ui.once = true; ui.lastId = sess.get(nk1); }
   function paintMode() {
     const m = !!e.manual;
     camBtn.className = m && camera ? '' : 'primary';
@@ -869,6 +888,7 @@ function gradeTab(e, body) {
   // Mở bài vừa chụp trên cả màn hình: soát, sửa, ghi điểm, rồi mới chụp bài tiếp theo. Camera vẫn giữ mở ở dưới
   // để iPhone không hỏi quyền lại. e.pending nhớ bài đang soát, nên khoá máy hay thoát ra mở lại vẫn thấy bài đó.
   ui.review = async (id, fromFile = false) => {
+    setNext(null);
     if (!document.contains(body) || reviewing) return; // thầy đã sang thẻ khác: e.pending còn đó, quay lại sẽ mở
     if (camera) camera.hold = true;
     setReviewing(true);
@@ -879,10 +899,10 @@ function gradeTab(e, body) {
       box.remove();
       setReviewing(false);
       paintMode();
-      if (!ui.retake) ui.last.replaceChildren(...(ui.lastId ? [h('button', { class: 'link', onclick: () => { if (!ui.shot) ui.review(ui.lastId); } }, 'Mở lại bài vừa chấm')] : []));
-      if (camera && camera.alive()) { camera.hold = false; camera.seen = null; } else if (reopen || camera) { stopCamera(); await openCam(); }
+      if (!ui.retake) ui.last.replaceChildren(...(ui.lastId ? [h('button', { class: 'link', onclick: reopen }, 'Mở lại bài vừa chấm')] : []));
+      if (camera && camera.alive()) { camera.seen = null; if (ui.once) camera.waitNext(); else camera.once = false; camera.hold = false; } else if (reopen || camera) { stopCamera(); await openCam(); }
     };
-    rv.next = async () => { ui.lastId = id; e.pending = null; await exams.put(e); await shut(!fromFile); };
+    rv.next = async () => { ui.lastId = id; e.pending = null; if (!fromFile) setNext(id); await exams.put(e); await shut(!fromFile); };
     rv.back = async () => { ui.lastId = id; e.pending = null; await exams.put(e); await shut(false); };
     rv.retake = async (no) => { ui.retake = { id, no }; await shut(true); };
     rv.gone = async () => { ui.lastId = null; e.pending = null; await exams.put(e); await shut(false); };
@@ -957,11 +977,13 @@ const TIPS = {
 //  - ảnh rõ: giữ nguyên kết quả và lời báo, vì chỗ nghi ngờ nằm ở bài làm (tô nhạt, tẩy, gạch bỏ);
 //  - ảnh mờ (camera chưa kịp lấy nét): chụp lại vài lần, lấy khung nét nhất;
 //  - ảnh nhiễu hạt, camera quá thấp, hoặc thử mãi chưa đọc được: chụp thêm rồi gộp (xem js/chupthem.js).
-async function readFrame(e, frame) {
+// isOld: nhận ra tờ vừa chấm còn nằm trong khung (chỉ khi chờ bài kế tiếp) thì thôi, không chụp thêm.
+async function readFrame(e, frame, isOld = null) {
   const base = { type: 'process', form: formOf(e).id, w: frame.w, h: frame.h, corners: frame.corners || null };
   const open = (r) => activeFlags(r, e.settings).length;
   const first = frame.more ? frame.data.slice() : null;
   const r = await ask({ ...base, data: frame.data }, [frame.data.buffer]);
+  if (isOld && r.ok && isOld(r)) return { ...r, old: true };
   if (!first || (r.ok ? !open(r) : !frame.final)) return r;
   const wait = () => new Promise((res) => setTimeout(res, 250)); // giãn ra một chút cho camera kịp lấy nét
   if (r.ok && Math.min(frame.w, frame.h) >= 700 && noise(r.rect) < NOISY) {
@@ -1000,7 +1022,21 @@ async function readFrame(e, frame) {
 }
 
 async function handleFrame(e, frame, ui, label) {
-  const r = await readFrame(e, frame);
+  // Tự chụp bài kế tiếp: tờ vừa chấm còn nằm trong khung thì bỏ qua, chờ tờ khác.
+  const n = counts(e.settings), strict = !!(frame.next && frame.next.strict);
+  const last = frame.next && ui.lastId ? await sheets.get(ui.lastId).catch(() => null) : null;
+  const was = last && { made: last.readMade, sbd: last.readSbd, answers: last.read, flags: last.flags };
+  const isOld = was && ((r) => samePaper(was, r, n, strict));
+  const r = await readFrame(e, frame, isOld);
+  if (frame.next && (!camera || !camera.once || reviewing)) return 'same'; // thầy vừa bấm việc khác: bỏ lần tự chụp này
+  if (isOld && r.ok) {
+    if (isOld(r)) { ui.maybe = null; return 'same'; }
+    // Chỉ thiếu hay thừa vết tô, không có câu nào đọc rõ ra đáp án khác: có thể tay đang che lên tờ cũ.
+    // Đọc hai lần liền ra như nhau mới coi là tờ khác.
+    if (!compareSheets(was, r, n).clash && !(ui.maybe && samePaper(ui.maybe, r, n))) { ui.maybe = r; return 'again'; }
+  }
+  if (!r.ok && strict) return 'same'; // tay thầy che lên tờ vừa chấm: không báo lỗi
+  ui.maybe = null;
   if (!r.ok) {
     if (!frame.final) return 'retry';
     if (ui.mode === 'file') { ui.errs = (ui.errs || 0) + 1; toast(`${label}: ${r.error}. ${TIPS[r.code] || ''}`, 5000); return 'error'; }
