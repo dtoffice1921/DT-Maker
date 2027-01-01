@@ -6,7 +6,7 @@ import { parseQrText, parseKeySheet, checkKeys, keyToString, keysToRows, normP3,
 import { readXlsx, writeXlsx } from './xlsx.js';
 import { readQr } from './qr.js';
 import { SheetCamera, dropKept, hasKept } from './camera.js';
-import { FORMS, formOf, DEFAULT_FORM } from './phieu/index.js';
+import { FORMS, formOf, DEFAULT_FORM, sameFamily, otherForm } from './phieu/index.js';
 import { exportTestSet, exportMarked } from './bokiemtra.js';
 import { sheetMarks, drawMarks, drawScore, MARK } from './marks.js';
 import { Readers, extraReaders } from './luongdoc.js';
@@ -311,19 +311,41 @@ async function examPage(id, tab, app) {
 
 // ---------- Cấu hình
 
-// Chọn loại phiếu học sinh làm bài. Mỗi loại có bộ đọc riêng; khi đã có bài chấm thì không đổi được nữa,
-// vì ảnh và kết quả đã lưu theo khuôn của loại phiếu cũ.
+// Chọn loại phiếu học sinh làm bài. Mỗi loại có bộ đọc riêng. Khi đã có bài chấm thì chỉ đổi được giữa các mẫu cùng họ
+// (ảnh đã lưu dùng lại được), và máy đọc lại mọi bài theo mẫu mới; các loại khác thì ảnh đã lưu theo khuôn cũ nên khoá.
 function formField(e, body) {
-  const graded = (e.count || 0) > 0;
-  const sel = h('select', { disabled: graded, onchange: async (ev) => {
-    e.form = ev.target.value;
-    await exams.put(e);
+  const graded = (e.count || 0) > 0, cur = formOf(e).id;
+  const open = (f) => !graded || sameFamily(f.id, cur);
+  const sel = h('select', { disabled: !FORMS.some((f) => f.id !== cur && open(f)), onchange: async (ev) => {
+    const id = ev.target.value;
+    if (graded && !confirm(`Đổi loại phiếu và đọc lại ${e.count} bài đã chấm? Chỗ thầy đã sửa tay vẫn giữ nguyên.`)) { ev.target.value = cur; return; }
+    sel.disabled = true;
+    await switchForm(e, id, (t) => { note.textContent = t; });
+    if (!document.contains(body)) return;
     body.innerHTML = '';
     settingsTab(e, body);
-    toast('Đã đổi loại phiếu');
-  } }, FORMS.map((f) => h('option', { value: f.id, selected: f.id === formOf(e).id }, f.name)));
-  return h('label', { class: 'field' }, 'Loại phiếu học sinh làm bài', sel,
-    graded ? h('span', { class: 'muted' }, 'Đã có bài chấm nên không đổi được.') : null);
+  } }, FORMS.map((f) => h('option', { value: f.id, selected: f.id === cur, disabled: !open(f) }, f.name)));
+  const note = h('span', { class: 'muted' }, !graded ? '' : sel.disabled ? 'Đã có bài chấm nên không đổi được.' : 'Đổi giữa hai mẫu TNMaker thì máy đọc lại các bài đã chấm, không phải chụp lại.');
+  return h('label', { class: 'field' }, 'Loại phiếu học sinh làm bài', sel, note);
+}
+
+// Đổi loại phiếu của bài kiểm tra; đã có bài chấm thì đọc lại hết theo loại mới từ ảnh đã lưu.
+async function switchForm(e, id, say = () => {}) {
+  stopCamera(); dropKept(); // camera đang mở còn dò theo mẫu cũ
+  e.form = id;
+  await exams.put(e);
+  const r = await rereadAll(e, (i, n) => say(`Đang đọc ${i + 1}/${n}…`));
+  toast(r.done || r.failed ? `Đã đổi loại phiếu, đọc lại ${r.done} bài` + (r.failed ? `, ${r.failed} bài không đọc lại được` : '') : 'Đã đổi loại phiếu', 4000);
+}
+
+// Lời nhắc khi phiếu học sinh làm là mẫu khác cùng họ với mẫu đang chọn, kèm nút đổi.
+function formTip(e, alt) {
+  const btn = h('button', { class: 'primary wide', onclick: async () => {
+    btn.disabled = true;
+    await switchForm(e, alt.id, (t) => { btn.textContent = t; });
+    route();
+  } }, 'Đổi loại phiếu và đọc lại');
+  return h('div', { class: 'warn' }, `Phiếu này là mẫu "${alt.name}", khác mẫu đang chọn nên máy đọc sai mã đề. Bấm nút dưới đây thì các bài đã chấm cũng được đọc lại, không phải chụp lại.`, btn);
 }
 
 function settingsTab(e, body) {
@@ -789,8 +811,9 @@ function gradeTab(e, body) {
   const video = h('video', { playsinline: true, muted: true });
   const overlay = h('canvas', { class: 'overlay' });
   const redo = h('div', { class: 'redo', hidden: true });
+  const tip = h('div');
   const stage = h('div', { class: 'stage' }, video, overlay, hint, redo, banner);
-  const ui = { banner, last, tally, n: 0, mode: 'camera' };
+  const ui = { banner, last, tally, tip, n: 0, mode: 'camera' };
   const filesIn = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async (ev) => {
     const fs = [...ev.target.files]; ev.target.value = '';
     let i = 0;
@@ -890,7 +913,7 @@ function gradeTab(e, body) {
     if (camera) camera.rest(!fromFile);
     setReviewing(true);
     const box = h('div', { class: 'soat' });
-    const rv = { e, fromFile, shot };
+    const rv = { e, fromFile, shot, alt: ui.alt };
     const shut = async (reopen) => {
       if (rv.dispose) rv.dispose();
       box.remove();
@@ -913,6 +936,7 @@ function gradeTab(e, body) {
   put(body,
     nk ? null : h('div', { class: 'warn' }, 'Chưa có đáp án. Vẫn chấm được, nhưng điểm sẽ tính khi thầy nhập đáp án ở thẻ Đáp án.'),
     stage,
+    tip,
     h('div', { class: 'actions two grade' }, camBtn, snapBtn,
       h('button', { onclick: () => filesIn.click() }, 'Chọn ảnh có sẵn'),
       h('label', { class: 'autosw' }, h('span', {}, 'Tự động quét'), autoSw), filesIn),
@@ -1006,6 +1030,9 @@ async function handleFrame(e, frame, ui, label) {
     showBanner(ui, 'err', 'Chưa đọc được phiếu', [r.error + '.', TIPS[r.code] || 'Thầy chụp lại phiếu này.'], [], 5000);
     return 'error';
   }
+  // Mã đề đọc không ra: xem có phải phiếu thuộc mẫu khác cùng họ với mẫu đang chọn không.
+  ui.alt = /[-*]/.test(r.made) ? otherForm(formOf(e).id, r.rect) : null;
+  if (ui.alt) ui.tip.replaceChildren(formTip(e, ui.alt));
   const pic = grayCanvas(r.rect);
   const img = await pic.convertToBlob({ type: 'image/jpeg', quality: 0.75 });
   const x = {
@@ -1049,7 +1076,8 @@ async function handleFrame(e, frame, ui, label) {
   if (ui.mode !== 'file') {
     const kind = x.status === 'ok' ? 'ok' : 'warn';
     sound.play(kind);
-    showBanner(ui, kind, x.score ? `${fmt(x.score.total)} điểm` : 'Đã lưu phiếu', [
+    if (ui.alt) showBanner(ui, 'warn', 'Khác mẫu phiếu đang chọn', ['Phiếu đã lưu. Thầy bấm nút đổi loại phiếu ở dưới khung camera.'], [], 3000);
+    else showBanner(ui, kind, x.score ? `${fmt(x.score.total)} điểm` : 'Đã lưu phiếu', [
       `SBD ${x.sbd} · mã đề ${x.made}`,
       x.status === 'ok' ? 'Đã chấm xong. Đặt phiếu tiếp theo vào.' : statusText(x) + '. Xem ở thẻ Kết quả.',
     ], [], 3000);
@@ -1184,8 +1212,10 @@ async function resultsTab(e, body) {
   const seen = {};
   list.forEach((x) => { if (!/[-*]/.test(x.sbd)) seen[x.sbd] = (seen[x.sbd] || 0) + 1; });
   const dup = (x) => seen[x.sbd] > 1;
+  const tip = h('div');
   put(body, 
     h('div', {}, `${list.length} bài`, nReview ? h('b', { class: 'warnText' }, ` · ${nReview} bài cần xem lại`) : ''),
+    tip,
     list.length ? h('div', { class: 'actions two' },
       h('button', { onclick: async (ev) => {
         const btn = ev.currentTarget; btn.disabled = true;
@@ -1234,6 +1264,15 @@ async function resultsTab(e, body) {
           x.score ? h('div', { class: 'muted small' }, `${fmt(x.score.p1)} · ${fmt(x.score.p2)} · ${fmt(x.score.p3)}`) : null),
         h('td', { class: 'st' }, x.status === 'ok' ? '✓' : '!'))))) : h('p', { class: 'muted' }, 'Chưa chấm bài nào.'),
   );
+  findOtherForm(e, list).then((f) => { if (f && document.contains(tip)) tip.replaceChildren(formTip(e, f)); });
+}
+
+// Có bài không đọc được mã đề: xem thử vài ảnh đã lưu có phải là mẫu khác cùng họ với mẫu đang chọn không.
+async function findOtherForm(e, list) {
+  for (const x of list.filter((y) => y.img && /[-*]/.test(y.readMade || y.made)).slice(0, 3)) {
+    try { const f = otherForm(formOf(e).id, await blobToGray(x.img)); if (f) return f; } catch {}
+  }
+  return null;
 }
 
 // Ảnh khung họ tên học sinh viết tay trên phiếu, để thầy nhìn tên mà vào điểm (học sinh không cần tô SBD).
@@ -1610,6 +1649,7 @@ async function sheetPage(id, app, mount = () => true, rv = null) {
       h('div', { class: 'st' }, statusText(x)),
       x.score ? h('div', { class: 'muted' }, `P1 ${fmt(x.score.p1)} · P2 ${fmt(x.score.p2)} · P3 ${fmt(x.score.p3)}`) : null));
 
+    if (rv && rv.alt && !key) put(head, formTip(e, rv.alt));
     // Mã đề và SBD: một dòng mỗi thứ, ảnh chỉ hiện khi bấm.
     const codes = Object.keys(e.keys).sort();
     const [mBtn, mSlot] = photoToggle('made');

@@ -11,3 +11,4 @@ await import('./tobai.test.mjs');
 await import('./version.test.mjs');
 await import('./bend.test.mjs');
 await import('./khoa-phieu.test.mjs');
+await import('./mauso.test.mjs');
